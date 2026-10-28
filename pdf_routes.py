@@ -17,11 +17,23 @@ from ai_service import generate_chat_response
 from pydantic import BaseModel, Field
 from typing import List
 from ai_service import generate_quiz
+from models import User, Document, QuizResult
+from collections import Counter
+from datetime import datetime, date
+from ai_service import generate_study_plan
+from dry_run_service import parse_and_trace
 
 router = APIRouter(prefix="/pdf", tags=["pdf"])
 
 class ChatRequest(BaseModel):
     question: str
+
+
+
+class PlannerRequest(BaseModel):
+    hours_per_day: int = Field(gt=0, le=12) # Must be between 1 and 12
+    deadline_date: str # Format: YYYY-MM-DD
+    weak_topics: List[str] # Passed from the frontend after calling /analytics/weak-topics
 
 UPLOAD_DIR = "uploads"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -127,6 +139,74 @@ async def list_documents(
         for d in docs
     ]
 
+@router.get("/analytics/summary")
+async def get_analytics_summary(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    # 1. Fetch all quiz results for the user (newest first)
+    result = await db.execute(
+        select(QuizResult)
+        .where(QuizResult.user_id == current_user.id)
+        .order_by(QuizResult.created_at.asc())
+    )
+    quiz_results = result.scalars().all()
+
+    if not quiz_results:
+        return {
+            "total_quizzes": 0,
+            "average_score_percentage": 0,
+            "recent_scores": []
+        }
+
+    # 2. Calculate stats
+    total_quizzes = len(quiz_results)
+    total_correct = sum(qr.score for qr in quiz_results)
+    total_questions = sum(qr.total_questions for qr in quiz_results)
+    
+    average_percentage = (total_correct / total_questions * 100) if total_questions > 0 else 0
+
+    # 3. Format recent scores for a chart (last 10 quizzes)
+    recent_scores = []
+    for qr in quiz_results[-10:]: # Get the last 10
+        percentage = (qr.score / qr.total_questions * 100) if qr.total_questions > 0 else 0
+        recent_scores.append({
+            "date": qr.created_at.strftime("%Y-%m-%d"),
+            "document_id": qr.document_id,
+            "score": f"{qr.score}/{qr.total_questions}",
+            "percentage": round(percentage, 1)
+        })
+
+    return {
+        "total_quizzes": total_quizzes,
+        "average_score_percentage": round(average_percentage, 1),
+        "recent_scores": recent_scores
+    }
+
+
+
+class DryRunRequest(BaseModel):
+    code: str
+
+@router.post("/dryrun/execute")
+async def execute_dry_run(request: DryRunRequest):
+    # Notice: No database or current_user dependency here, so anyone can use it
+    if not request.code.strip():
+        raise HTTPException(status_code=400, detail="Code cannot be empty")
+        
+    trace = parse_and_trace(request.code)
+    
+    if not trace:
+        return {
+            "message": "No executable statements found.",
+            "trace": []
+        }
+        
+    return {
+        "message": "Dry run generated successfully.",
+        "total_steps": len(trace),
+        "trace": trace
+    }
 
 @router.get("/{doc_id}")
 async def get_document(
@@ -374,3 +454,160 @@ async def generate_quiz_endpoint(
         )
 
     return {"questions": questions}
+
+
+class QuizSubmission(BaseModel):
+    questions: List[QuizQuestion]
+    user_answers: List[int] # A list of indices (0-3) the user selected
+
+class QuizResultResponse(BaseModel):
+    score: int
+    total_questions: int
+    weak_topics: List[str]
+    message: str
+
+@router.post("/{doc_id}/quiz/submit", response_model=QuizResultResponse)
+async def submit_quiz(
+    doc_id: int,
+    submission: QuizSubmission,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    # 1. Verify document ownership
+    result = await db.execute(
+        select(Document).where(
+            Document.id == doc_id,
+            Document.user_id == current_user.id,
+        )
+    )
+    doc = result.scalar_one_or_none()
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    # 2. Validate input lengths match
+    if len(submission.questions) != len(submission.user_answers):
+        raise HTTPException(
+            status_code=400, 
+            detail="Number of answers does not match number of questions."
+        )
+
+    # 3. Calculate Score and find Weak Topics
+    score = 0
+    weak_topics_set = set()
+    
+    for i, question in enumerate(submission.questions):
+        user_answer = submission.user_answers[i]
+        
+        if user_answer == question.correct_option_index:
+            score += 1
+        else:
+            # If they got it wrong, add the topic to the weak list
+            weak_topics_set.add(question.topic)
+
+    # 4. Prepare data for database
+    total_questions = len(submission.questions)
+    weak_topics_list = list(weak_topics_set)
+    weak_topics_str = ",".join(weak_topics_list) if weak_topics_list else ""
+
+    # 5. Save to Database
+    quiz_result = QuizResult(
+        user_id=current_user.id,
+        document_id=doc.id,
+        score=score,
+        total_questions=total_questions,
+        weak_topics=weak_topics_str
+    )
+    db.add(quiz_result)
+    await db.commit()
+
+    # 6. Return the result
+    return {
+        "score": score,
+        "total_questions": total_questions,
+        "weak_topics": weak_topics_list,
+        "message": "Quiz submitted successfully."
+    }
+
+
+
+@router.get("/analytics/weak-topics")
+async def get_weak_topics(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    # 1. Fetch all quiz results for this user
+    result = await db.execute(
+        select(QuizResult).where(QuizResult.user_id == current_user.id)
+    )
+    quiz_results = result.scalars().all()
+
+    if not quiz_results:
+        return {
+            "message": "No quizzes taken yet.",
+            "weak_topics": []
+        }
+
+    # 2. Extract and count all weak topics
+    all_weak_topics = []
+    for qr in quiz_results:
+        if qr.weak_topics:
+            # Split the comma-separated string into a list
+            topics = qr.weak_topics.split(",")
+            # Clean up whitespace and add to our master list
+            all_weak_topics.extend([t.strip() for t in topics if t.strip()])
+
+    # 3. Count frequencies using Counter
+    topic_counts = Counter(all_weak_topics)
+
+    # 4. Format the response (sorted from most frequent to least)
+    formatted_topics = [
+        {"topic": topic, "times_failed": count} 
+        for topic, count in topic_counts.most_common()
+    ]
+
+    return {
+        "message": "Weak topics analyzed successfully.",
+        "total_quizzes_taken": len(quiz_results),
+        "weak_topics": formatted_topics
+    }
+
+
+
+@router.post("/planner/generate")
+async def create_study_plan(
+    request: PlannerRequest,
+    current_user: User = Depends(get_current_user),
+):
+    # 1. Validate the date
+    try:
+        deadline = datetime.strptime(request.deadline_date, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+
+    today = date.today()
+    if deadline <= today:
+        raise HTTPException(status_code=400, detail="Deadline must be in the future.")
+
+    # 2. If no weak topics, tell them to take a quiz first
+    if not request.weak_topics:
+        return {
+            "message": "No weak topics provided. Take a quiz first to identify what to study!",
+            "plan": []
+        }
+
+    # 3. Generate the plan using AI
+    try:
+        plan = await generate_study_plan(
+            weak_topics=request.weak_topics,
+            hours_per_day=request.hours_per_day,
+            deadline=request.deadline_date,
+            today=today.isoformat()
+        )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"AI error: {str(e)}")
+
+    return {
+        "message": "Study plan generated successfully.",
+        "total_days_until_deadline": (deadline - today).days,
+        "plan": plan
+    }
