@@ -139,6 +139,48 @@ async def list_documents(
         for d in docs
     ]
 
+@router.get("/analytics/weak-topics")
+async def get_weak_topics(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    # 1. Fetch all quiz results for this user
+    result = await db.execute(
+        select(QuizResult).where(QuizResult.user_id == current_user.id)
+    )
+    quiz_results = result.scalars().all()
+
+    if not quiz_results:
+        return {
+            "message": "No quizzes taken yet.",
+            "weak_topics": []
+        }
+
+    # 2. Extract and count all weak topics
+    all_weak_topics = []
+    for qr in quiz_results:
+        if qr.weak_topics:
+            # Split the comma-separated string into a list
+            topics = qr.weak_topics.split(",")
+            # Clean up whitespace and add to our master list
+            all_weak_topics.extend([t.strip() for t in topics if t.strip()])
+
+    # 3. Count frequencies using Counter
+    topic_counts = Counter(all_weak_topics)
+
+    # 4. Format the response (sorted from most frequent to least)
+    formatted_topics = [
+        {"topic": topic, "times_failed": count} 
+        for topic, count in topic_counts.most_common()
+    ]
+
+    return {
+        "message": "Weak topics analyzed successfully.",
+        "total_quizzes_taken": len(quiz_results),
+        "weak_topics": formatted_topics
+    }
+
+
 @router.get("/analytics/summary")
 async def get_analytics_summary(
     db: AsyncSession = Depends(get_db),
@@ -184,6 +226,44 @@ async def get_analytics_summary(
     }
 
 
+@router.post("/planner/generate")
+async def create_study_plan(
+    request: PlannerRequest,
+    current_user: User = Depends(get_current_user),
+):
+    # 1. Validate the date
+    try:
+        deadline = datetime.strptime(request.deadline_date, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+
+    today = date.today()
+    if deadline <= today:
+        raise HTTPException(status_code=400, detail="Deadline must be in the future.")
+
+    # 2. If no weak topics, tell them to take a quiz first
+    if not request.weak_topics:
+        return {
+            "message": "No weak topics provided. Take a quiz first to identify what to study!",
+            "plan": []
+        }
+
+    # 3. Generate the plan using AI
+    try:
+        plan = await generate_study_plan(
+            weak_topics=request.weak_topics,
+            hours_per_day=request.hours_per_day,
+            deadline=request.deadline_date,
+            today=today.isoformat()
+        )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"AI error: {str(e)}")
+
+    return {
+        "message": "Study plan generated successfully.",
+        "total_days_until_deadline": (deadline - today).days,
+        "plan": plan
+    }
 
 class DryRunRequest(BaseModel):
     code: str
@@ -322,34 +402,6 @@ async def explain_document(
         "language": lang,
         "explanation": explanation,
     }
-
-
-@router.delete("/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_document(
-    doc_id: int,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    result = await db.execute(
-        select(Document).where(
-            Document.id == doc_id,
-            Document.user_id == current_user.id,
-        )
-    )
-    doc = result.scalar_one_or_none()
-
-    if doc is None:
-        raise HTTPException(status_code=404, detail="Document not found")
-
-    # Delete the physical file first
-    if os.path.exists(doc.file_path):
-        os.remove(doc.file_path)
-
-    # Then delete the database row
-    await db.delete(doc)
-    await db.commit()
-
-    return None
 
 
 
@@ -529,85 +581,33 @@ async def submit_quiz(
     }
 
 
-
-@router.get("/analytics/weak-topics")
-async def get_weak_topics(
+@router.delete("/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_document(
+    doc_id: int,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    # 1. Fetch all quiz results for this user
     result = await db.execute(
-        select(QuizResult).where(QuizResult.user_id == current_user.id)
-    )
-    quiz_results = result.scalars().all()
-
-    if not quiz_results:
-        return {
-            "message": "No quizzes taken yet.",
-            "weak_topics": []
-        }
-
-    # 2. Extract and count all weak topics
-    all_weak_topics = []
-    for qr in quiz_results:
-        if qr.weak_topics:
-            # Split the comma-separated string into a list
-            topics = qr.weak_topics.split(",")
-            # Clean up whitespace and add to our master list
-            all_weak_topics.extend([t.strip() for t in topics if t.strip()])
-
-    # 3. Count frequencies using Counter
-    topic_counts = Counter(all_weak_topics)
-
-    # 4. Format the response (sorted from most frequent to least)
-    formatted_topics = [
-        {"topic": topic, "times_failed": count} 
-        for topic, count in topic_counts.most_common()
-    ]
-
-    return {
-        "message": "Weak topics analyzed successfully.",
-        "total_quizzes_taken": len(quiz_results),
-        "weak_topics": formatted_topics
-    }
-
-
-
-@router.post("/planner/generate")
-async def create_study_plan(
-    request: PlannerRequest,
-    current_user: User = Depends(get_current_user),
-):
-    # 1. Validate the date
-    try:
-        deadline = datetime.strptime(request.deadline_date, "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
-
-    today = date.today()
-    if deadline <= today:
-        raise HTTPException(status_code=400, detail="Deadline must be in the future.")
-
-    # 2. If no weak topics, tell them to take a quiz first
-    if not request.weak_topics:
-        return {
-            "message": "No weak topics provided. Take a quiz first to identify what to study!",
-            "plan": []
-        }
-
-    # 3. Generate the plan using AI
-    try:
-        plan = await generate_study_plan(
-            weak_topics=request.weak_topics,
-            hours_per_day=request.hours_per_day,
-            deadline=request.deadline_date,
-            today=today.isoformat()
+        select(Document).where(
+            Document.id == doc_id,
+            Document.user_id == current_user.id,
         )
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"AI error: {str(e)}")
+    )
+    doc = result.scalar_one_or_none()
 
-    return {
-        "message": "Study plan generated successfully.",
-        "total_days_until_deadline": (deadline - today).days,
-        "plan": plan
-    }
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    # Delete the physical file first
+    if os.path.exists(doc.file_path):
+        os.remove(doc.file_path)
+
+    # Then delete the database row
+    await db.delete(doc)
+    await db.commit()
+
+    return None
+
+
+
+
