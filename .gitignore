@@ -4,3 +4,5 @@ __pycache__/
 uploads/
 chroma_store/
 *.pyc
+frontend/node_modules/
+frontend/dist/
