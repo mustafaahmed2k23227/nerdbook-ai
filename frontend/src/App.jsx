@@ -2,8 +2,11 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import DocumentView from './pages/DocumentView';
+import Analytics from './pages/Analytics';
+import Planner from './pages/Planner';
+import DryRun from './pages/DryRun';
+import ErrorBoundary from './components/ErrorBoundary';
 
-// A simple wrapper to protect routes
 const ProtectedRoute = ({ children }) => {
   const token = localStorage.getItem('token');
   if (!token) return <Navigate to="/" replace />;
@@ -12,31 +15,18 @@ const ProtectedRoute = ({ children }) => {
 
 function App() {
   return (
+    <ErrorBoundary>
     <Router>
       <Routes>
         <Route path="/" element={<Login />} />
-        <Route 
-          path="/dashboard" 
-          element={
-            <ProtectedRoute>
-              <Dashboard />
-              
-            </ProtectedRoute>
-          } 
-        />
-        
-         
-        <Route 
-            path="/document/:id" 
-            element={
-              <ProtectedRoute>
-                <DocumentView />
-              </ProtectedRoute>
-            } 
-          />
+        <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+        <Route path="/document/:id" element={<ProtectedRoute><DocumentView /></ProtectedRoute>} />
+        <Route path="/analytics" element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
+        <Route path="/planner" element={<ProtectedRoute><Planner /></ProtectedRoute>} />
+        <Route path="/dryrun" element={<ProtectedRoute><DryRun /></ProtectedRoute>} />
       </Routes>
-      
     </Router>
+    </ErrorBoundary>
   );
 }
 

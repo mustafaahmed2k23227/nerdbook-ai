@@ -8,6 +8,7 @@ export default function Dashboard() {
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     const fetchDocuments = async () => {
@@ -16,6 +17,7 @@ export default function Dashboard() {
         setDocuments(response.data);
       } catch (err) {
         console.error("Failed to fetch documents", err);
+        setError("Could not load documents. Make sure the backend is running.");
       } finally {
         setLoading(false);
       }
@@ -27,7 +29,7 @@ export default function Dashboard() {
     <div className="flex min-h-screen bg-gray-50">
       <Sidebar />
       
-      <div className="flex-1 p-10">
+      <div className="flex-1 p-4 md:p-10 pb-24 md:pb-10">
         <div className="flex justify-between items-center mb-8">
           <h1 className="text-3xl font-bold text-gray-800">My Documents</h1>
           <button 
@@ -37,6 +39,12 @@ export default function Dashboard() {
             Upload PDF
           </button>
         </div>
+
+        {error && (
+          <div className="bg-red-100 text-red-700 p-4 rounded mb-6 border border-red-300">
+            {error}
+          </div>
+        )}
         
         {loading ? (
           <p className="text-gray-500">Loading your documents...</p>

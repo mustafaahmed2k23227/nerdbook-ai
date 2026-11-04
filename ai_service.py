@@ -27,6 +27,7 @@ Focus on:
 - Key concepts and definitions
 - Important facts or formulas
 
+
 Keep the summary under 250 words. Use bullet points for key concepts.
 
 Study material:
@@ -54,7 +55,9 @@ async def generate_explanation(text: str, language: str) -> str:
 - موضوع کیا ہے
 - کلیدی تصورات کی وضاحت
 - آسان مثالوں کے ساتھ
-
+- مارک ڈاؤن ٹیبلز (جیسے |---|) کا استعمال نہ کریں۔
+- بولڈ ٹیکسٹ کے لیے ستارے (*) استعمال نہ کریں۔
+- صرف صاف پیراگراف اور سادہ بلٹ پوائنٹس استعمال کریں۔
 وضاحت 300 الفاظ سے کم رکھیں۔
 
 مطالعاتی مواد:
@@ -68,6 +71,9 @@ Focus on:
 - What the topic is about
 - Clear explanation of key concepts
 - Simple examples where helpful
+- Do NOT use markdown tables (like |---|---|).
+- Do NOT use asterisks (*) for bold text.
+- Use only clear paragraphs and simple bullet points.
 
 Keep the explanation under 300 words.
 
