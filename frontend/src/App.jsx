@@ -7,11 +7,25 @@ import Planner from './pages/Planner';
 import DryRun from './pages/DryRun';
 import ErrorBoundary from './components/ErrorBoundary';
 import Profile from './pages/Profile';
+import { FocusProvider } from './components/Focus';
 
 const ProtectedRoute = ({ children }) => {
+
   const token = localStorage.getItem('token');
-  if (!token) return <Navigate to="/" replace />;
-  return children;
+
+  if (!token) {
+
+    return <Navigate to="/" replace />;
+  }
+
+  return (
+
+    <FocusProvider>
+
+      {children}
+
+    </FocusProvider>
+  );
 };
 
 function App() {

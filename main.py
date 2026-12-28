@@ -4,6 +4,8 @@ from contextlib import asynccontextmanager
 from database import engine, Base
 from auth_routes import router as auth_router
 from pdf_routes import router as pdf_router
+from planner_routes import router as planner_router
+from focus_routes import router as focus_router
 from practice_routes import router as practice_router
 
 @asynccontextmanager
@@ -25,6 +27,8 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(pdf_router)
+app.include_router(planner_router)
+app.include_router(focus_router)
 app.include_router(practice_router)
 
 @app.get("/")
