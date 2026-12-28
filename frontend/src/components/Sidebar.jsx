@@ -1,19 +1,15 @@
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 
 export default function Sidebar() {
   const location = useLocation();
-  const navigate = useNavigate();
 
-  const handleLogout = () => {
-    localStorage.removeItem('token');
-    navigate('/');
-  };
-
+  
   const navItems = [
     { name: 'Documents', path: '/dashboard', icon: '📄' },
     { name: 'Analytics', path: '/analytics', icon: '📊' },
     { name: 'Planner', path: '/planner', icon: '📅' },
     { name: 'Dry Run', path: '/dryrun', icon: '💻' },
+    { name: 'Profile', path: '/profile', icon: '👤' },
   ];
 
   return (
@@ -39,14 +35,7 @@ export default function Sidebar() {
             </Link>
           ))}
         </nav>
-        <div className="p-4 border-t border-gray-800">
-          <button
-            onClick={handleLogout}
-            className="w-full text-left px-4 py-3 text-red-400 hover:bg-gray-800 rounded-lg transition-colors"
-          >
-            Logout
-          </button>
-        </div>
+        
       </div>
 
       {/* MOBILE BOTTOM NAV (Hidden on desktop) */}
@@ -63,10 +52,7 @@ export default function Sidebar() {
             {item.name}
           </Link>
         ))}
-        <button onClick={handleLogout} className="flex flex-col items-center p-2 text-xs text-red-400">
-          <span className="text-xl mb-1">🚪</span>
-          Logout
-        </button>
+        
       </div>
     </>
   );

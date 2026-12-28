@@ -6,6 +6,7 @@ import Analytics from './pages/Analytics';
 import Planner from './pages/Planner';
 import DryRun from './pages/DryRun';
 import ErrorBoundary from './components/ErrorBoundary';
+import Profile from './pages/Profile';
 
 const ProtectedRoute = ({ children }) => {
   const token = localStorage.getItem('token');
@@ -24,6 +25,7 @@ function App() {
         <Route path="/analytics" element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
         <Route path="/planner" element={<ProtectedRoute><Planner /></ProtectedRoute>} />
         <Route path="/dryrun" element={<ProtectedRoute><DryRun /></ProtectedRoute>} />
+        <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
       </Routes>
     </Router>
     </ErrorBoundary>

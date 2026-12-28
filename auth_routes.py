@@ -7,6 +7,8 @@ from models import User
 from auth_utils import hash_password, verify_password, create_access_token
 from deps import get_current_user
 from models import User as UserModel
+from deps import get_current_user
+from models import User as UserModel
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -18,6 +20,18 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+class UserResponse(BaseModel):
+    id: int
+    email: str
+    full_name: str | None
+    gender: str | None
+    semester: str | None
+
+class UpdateProfileRequest(BaseModel):
+    full_name: str
+    gender: str
+    semester: str
 
 @router.post("/register")
 async def register(data: RegisterRequest, db: AsyncSession = Depends(get_db)):
@@ -48,10 +62,22 @@ async def login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
     return {"access_token": token, "token_type": "bearer"}
 
 
-@router.get("/me")
+@router.get("/me", response_model=UserResponse)
 async def read_me(current_user: UserModel = Depends(get_current_user)):
-    return {
-        "id": current_user.id,
-        "email": current_user.email,
-        "created_at": current_user.created_at,
-    }
+    return current_user
+
+@router.put("/me", response_model=UserResponse)
+async def update_profile(
+    data: UpdateProfileRequest, 
+    db: AsyncSession = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user)
+):
+    current_user.full_name = data.full_name
+    current_user.gender = data.gender
+    current_user.semester = data.semester
+    
+    db.add(current_user)
+    await db.commit()
+    await db.refresh(current_user)
+    
+    return current_user

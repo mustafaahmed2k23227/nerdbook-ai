@@ -2,26 +2,38 @@ import os
 import uuid
 import aiofiles
 import fitz  # PyMuPDF
+import logging
+from fastapi import Response
+from fastapi import Query
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from database import get_db
 from deps import get_current_user
 from models import User, Document
 from ai_service import generate_summary
 from ai_service import generate_summary, generate_explanation
-from rag_service import index_document
+from rag_service import (
+    index_document,
+    chroma_client,
+    get_collection_name
+)
 from pydantic import BaseModel
 from rag_service import retrieve_chunks
 from ai_service import generate_chat_response
 from pydantic import BaseModel, Field
 from typing import List
 from ai_service import generate_quiz
+from ai_service import generate_performance_insights
 from models import User, Document, QuizResult
 from collections import Counter
 from datetime import datetime, date
 from ai_service import generate_study_plan
 from dry_run_service import parse_and_trace
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/pdf", tags=["pdf"])
 
@@ -180,6 +192,731 @@ async def get_weak_topics(
         "weak_topics": formatted_topics
     }
 
+# ============================================
+# PERSONALIZED RECOMMENDATIONS
+# ============================================
+
+def generate_recommendations(analytics: dict):
+
+    recommendations = []
+
+    average_score = analytics["average_score"]
+
+    weak_topics = analytics["weak_topics"]
+
+    documents = analytics["documents"]
+
+    history = analytics["performance_history"]
+
+    study_streak = analytics["study_streak"]
+
+    if average_score is None:
+        return []
+
+    # ========================================
+    # 1. Weakest topic recommendation
+    # ========================================
+
+    if weak_topics:
+
+        weakest_topic = weak_topics[0]
+
+        topic_name = weakest_topic["topic"]
+
+        missed_count = weakest_topic["count"]
+
+        recommendations.append({
+            "type": "topic",
+
+            "title": f"Focus on {topic_name}",
+
+            "description": (
+                f"You recorded {missed_count} "
+                f"mistake{'s' if missed_count != 1 else ''} "
+                "on this topic. Review its key concepts "
+                "before your next quiz."
+            ),
+
+            "priority": "High"
+            if missed_count >= 4
+            else "Medium"
+            if missed_count >= 2
+            else "Low",
+
+            "action": None,
+
+            "document_id": None
+        })
+
+    # ========================================
+    # 2. Lowest-scoring document
+    # ========================================
+
+    if documents:
+
+        weakest_document = min(
+            documents,
+            key=lambda doc: doc["average_score"]
+        )
+
+        if weakest_document["average_score"] < 80:
+
+            recommendations.append({
+                "type": "document",
+
+                "title": "Revisit this document",
+
+                "description": (
+                    f"Your average score in "
+                    f"{weakest_document['name']} is "
+                    f"{weakest_document['average_score']}%. "
+                    "Review the explanations and "
+                    "attempt another quiz."
+                ),
+
+                "priority": "High"
+                if weakest_document["average_score"] < 40
+                else "Medium",
+
+                "action": "Open PDF",
+
+                "document_id": weakest_document["id"]
+            })
+
+    # ========================================
+    # 3. Recommended quiz difficulty
+    # ========================================
+
+    if average_score < 50:
+
+        difficulty = "Easy"
+
+        difficulty_message = (
+            "Build a stronger understanding of "
+            "fundamental concepts before moving "
+            "to more difficult questions."
+        )
+
+    elif average_score < 80:
+
+        difficulty = "Medium"
+
+        difficulty_message = (
+            "Challenge your understanding with "
+            "questions that require deeper reasoning."
+        )
+
+    else:
+
+        difficulty = "Hard"
+
+        difficulty_message = (
+            "Your performance supports trying "
+            "more challenging questions."
+        )
+
+    recommendations.append({
+        "type": "difficulty",
+
+        "title": f"Try {difficulty} difficulty",
+
+        "description": difficulty_message,
+
+        "priority": "Suggested",
+
+        "action": "My Documents",
+
+        "document_id": None
+    })
+
+    # ========================================
+    # 4. Next milestone
+    # ========================================
+
+    milestones = [
+        40,
+        50,
+        60,
+        70,
+        80,
+        90,
+        100
+    ]
+
+    next_target = next(
+        (
+            milestone
+            for milestone in milestones
+            if milestone > average_score
+        ),
+        None
+    )
+
+    if next_target is not None:
+
+        difference = round(
+            next_target - average_score,
+            1
+        )
+
+        recommendations.append({
+            "type": "milestone",
+
+            "title": f"Reach a {next_target}% average",
+
+            "description": (
+                f"Your current average is "
+                f"{average_score}%. "
+                f"Your next milestone is "
+                f"{difference} percentage points away."
+            ),
+
+            "priority": "Goal",
+
+            "action": None,
+
+            "document_id": None
+        })
+
+    else:
+
+        recommendations.append({
+            "type": "milestone",
+
+            "title": "Perfect average achieved",
+
+            "description": (
+                "Maintain your accuracy by practicing "
+                "more advanced questions and "
+                "exploring new topics."
+            ),
+
+            "priority": "Achieved",
+
+            "action": None,
+
+            "document_id": None
+        })
+
+    # ========================================
+    # 5. Study consistency
+    # ========================================
+
+    if study_streak == 0:
+
+        recommendations.append({
+            "type": "consistency",
+
+            "title": "Restart your study streak",
+
+            "description": (
+                "Complete a short quiz today to "
+                "begin a new study streak."
+            ),
+
+            "priority": "Suggested",
+
+            "action": "My Documents",
+
+            "document_id": None
+        })
+
+    elif study_streak >= 3:
+
+        recommendations.append({
+            "type": "consistency",
+
+            "title": "Maintain your study streak",
+
+            "description": (
+                f"You have a {study_streak}-day "
+                "study streak. Keep practicing "
+                "consistently."
+            ),
+
+            "priority": "Positive",
+
+            "action": None,
+
+            "document_id": None
+        })
+
+    # ========================================
+    # 6. Recent performance trend
+    # ========================================
+
+    if len(history) >= 4:
+
+        recent_average = (
+            history[-1]["score"]
+            + history[-2]["score"]
+        ) / 2
+
+        previous_average = (
+            history[-3]["score"]
+            + history[-4]["score"]
+        ) / 2
+
+        difference = round(
+            recent_average - previous_average,
+            1
+        )
+
+        if difference <= -10:
+
+            recommendations.append({
+                "type": "decline",
+
+                "title": "Review recent mistakes",
+
+                "description": (
+                    "Your latest two quizzes averaged "
+                    f"{abs(difference)} percentage points "
+                    "below the preceding two. "
+                    "Review those topics before "
+                    "attempting harder questions."
+                ),
+
+                "priority": "High",
+
+                "action": None,
+
+                "document_id": None
+            })
+
+        elif difference >= 10:
+
+            recommendations.append({
+                "type": "progress",
+
+                "title": "Encouraging recent progress",
+
+                "description": (
+                    "Your latest two quizzes averaged "
+                    f"{difference} percentage points "
+                    "higher than the preceding two. "
+                    "Keep practicing to maintain this progress."
+                ),
+
+                "priority": "Positive",
+
+                "action": None,
+
+                "document_id": None
+            })
+
+    # Prioritize important recommendations
+    priority_order = {
+        "High": 0,
+        "Medium": 1,
+        "Goal": 2,
+        "Suggested": 3,
+        "Low": 4,
+        "Positive": 5,
+        "Achieved": 6
+    }
+
+    recommendations.sort(
+        key=lambda item: priority_order.get(
+            item["priority"],
+            10
+        )
+    )
+
+    return recommendations
+
+# ============================================
+# ADVANCED ANALYTICS CALCULATIONS
+# ============================================
+
+def build_overview(rows, today, days):
+
+    start = (
+        today - timedelta(days=days - 1)
+        if days else None
+    )
+
+    previous_start = (
+        start - timedelta(days=days)
+        if days else None
+    )
+
+    history = []
+    previous = []
+
+    topics = Counter()
+    counts = Counter()
+
+    documents = {}
+
+    # Pakistan Standard Time
+    tz = timezone(timedelta(hours=5))
+
+    for quiz, filename in rows:
+
+        if quiz.total_questions <= 0:
+            continue
+
+        created = quiz.created_at
+
+        if created.tzinfo is None:
+            created = created.replace(
+                tzinfo=timezone.utc
+            )
+
+        local = created.astimezone(tz)
+        day = local.date()
+
+        score = (
+            100 * quiz.score / quiz.total_questions
+        )
+
+        if day > today:
+            continue
+
+        # Previous period comparison
+        if start and day < start:
+
+            if day >= previous_start:
+                previous.append(score)
+
+            continue
+
+        # Daily activity
+        counts[day] += 1
+
+        # Weak topics
+        topics.update(
+            topic.strip()
+            for topic in (quiz.weak_topics or "").split(",")
+            if topic.strip()
+        )
+
+        # Document performance
+        doc_id = (
+            quiz.document_id
+            if filename is not None
+            else None
+        )
+
+        if doc_id is not None:
+
+            doc = documents.setdefault(
+                doc_id,
+                {
+                    "id": doc_id,
+                    "name": filename,
+                    "scores": []
+                }
+            )
+
+            doc["scores"].append(score)
+
+        # Quiz history
+        history.append({
+            "quiz_id": quiz.id,
+            "quiz_number": len(history) + 1,
+            "document_id": doc_id,
+            "filename": filename or "Deleted document",
+            "date": local.strftime("%d %b %Y"),
+            "time": local.strftime("%H:%M"),
+            "correct": quiz.score,
+            "total": quiz.total_questions,
+            "score": round(score, 1)
+        })
+
+    # Calculate scores without premature rounding
+    scores = [
+        100 * quiz["correct"] / quiz["total"]
+        for quiz in history
+    ]
+
+    # Statistics helper
+    def stats(values):
+
+        return {
+            "total_quizzes": len(values),
+
+            "average_score": (
+                round(sum(values) / len(values), 1)
+                if values else None
+            ),
+
+            "best_score": (
+                round(max(values), 1)
+                if values else None
+            )
+        }
+
+    # Calculate individual document statistics
+    for doc in documents.values():
+
+        doc.update(
+            stats(doc.pop("scores"))
+        )
+
+    # Activity heatmap
+    first = start or min(counts, default=today)
+
+    activity = []
+
+    longest = 0
+    run = 0
+
+    for i in range((today - first).days + 1):
+
+        day = first + timedelta(days=i)
+
+        run = run + 1 if counts[day] else 0
+
+        longest = max(longest, run)
+
+        activity.append({
+            "date": day.isoformat(),
+            "count": counts[day]
+        })
+
+    # Current study streak
+    cursor = (
+        today
+        if counts[today]
+        else today - timedelta(days=1)
+    )
+
+    streak = 0
+
+    while counts[cursor]:
+
+        streak += 1
+        cursor -= timedelta(days=1)
+
+    return {
+        **stats(scores),
+
+        "previous": stats(previous) if days else None,
+
+        "study_streak": streak,
+
+        "longest": longest,
+
+        "active_days": len(counts),
+
+        "activity": activity,
+
+        "total_correct": sum(
+            quiz["correct"] for quiz in history
+        ),
+
+        "total_questions": sum(
+            quiz["total"] for quiz in history
+        ),
+
+        "performance_history": history,
+
+        "documents": sorted(
+            documents.values(),
+            key=lambda doc: doc["average_score"]
+        ),
+
+        "weak_topics": [
+            {
+                "topic": topic,
+                "count": count
+            }
+            for topic, count in topics.most_common()
+        ]
+    }
+
+
+# ============================================
+# ADVANCED ANALYTICS ENDPOINT
+# ============================================
+
+@router.get("/analytics/overview")
+async def get_analytics_overview(
+    days: int = Query(default=0),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+
+    if days not in (0, 7, 30, 90):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid date range."
+        )
+
+    local_tz = timezone(timedelta(hours=5))
+
+    today = datetime.now(local_tz).date()
+
+    # Fetch quiz results and document names
+    query = (
+        select(
+            QuizResult,
+            Document.filename
+        )
+        .outerjoin(
+            Document,
+            (QuizResult.document_id == Document.id)
+            & (Document.user_id == current_user.id)
+        )
+        .where(
+            QuizResult.user_id == current_user.id
+        )
+        .order_by(
+            QuizResult.created_at.asc(),
+            QuizResult.id.asc()
+        )
+    )
+
+    # Fetch the current and previous periods
+    if days:
+
+        earliest_date = today - timedelta(
+            days=(days * 2) - 1
+        )
+
+        earliest_datetime = datetime.combine(
+            earliest_date,
+            datetime.min.time(),
+            tzinfo=local_tz
+        )
+
+        query = query.where(
+            QuizResult.created_at >= earliest_datetime
+        )
+
+    result = await db.execute(query)
+
+    rows = result.all()
+
+    analytics = build_overview(
+        rows,
+        today,
+        days
+    )
+
+    analytics["recommendations"] = (
+        generate_recommendations(analytics)
+    )
+
+    return analytics
+
+# ============================================
+# GENERATE AI PERFORMANCE INSIGHTS
+# ============================================
+
+@router.post("/analytics/insights")
+async def get_ai_performance_insights(
+    days: int = Query(default=0),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+
+    if days not in (0, 7, 30, 90):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid date range."
+        )
+
+    # Reuse Phase 2 analytics calculations
+    analytics = await get_analytics_overview(
+        days=days,
+        db=db,
+        current_user=current_user
+    )
+
+    if analytics["total_quizzes"] == 0:
+
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Complete at least one quiz "
+                "before generating insights."
+            )
+        )
+
+    history = analytics["performance_history"]
+
+    # Send only relevant academic data to Groq
+    ai_data = {
+        "selected_period": (
+            f"Last {days} days"
+            if days else "All Time"
+        ),
+
+        "total_quizzes": analytics["total_quizzes"],
+
+        "average_score": analytics["average_score"],
+
+        "best_score": analytics["best_score"],
+
+        "current_study_streak": (
+            analytics["study_streak"]
+        ),
+
+        "longest_study_streak": (
+            analytics["longest"]
+        ),
+
+        "active_days": analytics["active_days"],
+
+        "correct_answers": analytics["total_correct"],
+
+        "total_questions": (
+            analytics["total_questions"]
+        ),
+
+        "target_score": 80,
+
+        "recent_quizzes_oldest_first": [
+            {
+                "score": quiz["score"],
+                "correct": quiz["correct"],
+                "total": quiz["total"]
+            }
+            for quiz in history[-10:]
+        ],
+
+        "weak_topics": [
+            {
+                "topic": item["topic"][:150],
+                "times_missed": item["count"]
+            }
+            for item in analytics["weak_topics"][:10]
+        ],
+
+        "previous_period": analytics["previous"]
+    }
+
+    try:
+
+        insights = await generate_performance_insights(
+            ai_data
+        )
+
+        return {
+            "insights": insights,
+            "generated_at": datetime.now(
+                timezone.utc
+            ).isoformat()
+        }
+
+    except Exception:
+
+        logging.getLogger(__name__).exception(
+            "Failed to generate performance insights."
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "AI insights are temporarily unavailable. "
+                "Please try again."
+            )
+        )
 
 @router.get("/analytics/summary")
 async def get_analytics_summary(
@@ -587,26 +1324,92 @@ async def delete_document(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    # 1. Find the document and verify ownership
     result = await db.execute(
         select(Document).where(
             Document.id == doc_id,
             Document.user_id == current_user.id,
-        )
+        ).with_for_update()
     )
+
     doc = result.scalar_one_or_none()
 
     if doc is None:
-        raise HTTPException(status_code=404, detail="Document not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found"
+        )
 
-    # Delete the physical file first
-    if os.path.exists(doc.file_path):
-        os.remove(doc.file_path)
+    # Save file path before deleting the database record
+    file_path = doc.file_path
 
-    # Then delete the database row
-    await db.delete(doc)
-    await db.commit()
+    # 2. Update database records
+    try:
+        # Preserve quiz history by removing the document reference
+        await db.execute(
+            update(QuizResult)
+            .where(QuizResult.document_id == doc_id)
+            .values(document_id=None)
+        )
 
-    return None
+        # Delete the document record
+        await db.delete(doc)
+
+        # Commit both database changes together
+        await db.commit()
+
+    except Exception:
+        await db.rollback()
+
+        logger.exception(
+            "Failed to delete document %s from database",
+            doc_id
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to remove document from database."
+        )
+
+    # 3. Delete document embeddings from ChromaDB
+    try:
+        collection_name = get_collection_name(doc_id)
+
+        collections = chroma_client.list_collections()
+
+        collection_names = [
+            getattr(collection, "name", collection)
+            for collection in collections
+        ]
+
+        if collection_name in collection_names:
+            chroma_client.delete_collection(
+                name=collection_name
+            )
+
+    except Exception:
+        logger.exception(
+            "Failed to remove ChromaDB embeddings for document %s",
+            doc_id
+        )
+
+    # 4. Delete the physical PDF
+    try:
+        if file_path:
+            os.remove(file_path)
+
+    except FileNotFoundError:
+        # The file was already removed
+        pass
+
+    except OSError:
+        logger.exception(
+            "Failed to remove physical PDF for document %s",
+            doc_id
+        )
+
+    # 5. Return successful response
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 
