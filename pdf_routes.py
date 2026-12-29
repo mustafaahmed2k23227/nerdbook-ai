@@ -1002,27 +1002,82 @@ async def create_study_plan(
         "plan": plan
     }
 
+# ==========================================
+# C++ DRY RUN REQUEST
+# ==========================================
+
 class DryRunRequest(BaseModel):
-    code: str
+
+    code: str = Field(
+
+        ...,
+
+        min_length=1,
+
+        max_length=12000
+
+    )
+
+    stdin: str = Field(
+
+        default="",
+
+        max_length=2048
+
+    )
+
+
+# ==========================================
+# C++ DRY RUN EXECUTION
+# ==========================================
 
 @router.post("/dryrun/execute")
-async def execute_dry_run(request: DryRunRequest):
-    # Notice: No database or current_user dependency here, so anyone can use it
+def execute_dry_run(
+
+    request: DryRunRequest,
+
+    current_user: User = Depends(
+        get_current_user
+    ),
+
+):
+
     if not request.code.strip():
-        raise HTTPException(status_code=400, detail="Code cannot be empty")
-        
-    trace = parse_and_trace(request.code)
-    
-    if not trace:
-        return {
-            "message": "No executable statements found.",
-            "trace": []
-        }
-        
+
+        raise HTTPException(
+
+            status_code=400,
+
+            detail="Code cannot be empty"
+
+        )
+
+
+    trace = parse_and_trace(
+
+        request.code,
+
+        request.stdin
+
+    )
+
+
     return {
-        "message": "Dry run generated successfully.",
+
+        "message": (
+
+            "Trace ready."
+
+            if trace
+
+            else "No executable statements found."
+
+        ),
+
         "total_steps": len(trace),
-        "trace": trace
+
+        "trace": trace,
+
     }
 
 @router.get("/{doc_id}")
