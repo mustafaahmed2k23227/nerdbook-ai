@@ -474,7 +474,24 @@ export default function AccountSecurity({
   return (
     <>
 
-      <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <section
+        id="account-security"
+
+        tabIndex={-1}
+
+        className="
+          scroll-mt-8
+          rounded-2xl
+          border
+          border-slate-200
+          bg-white
+          shadow-sm
+          outline-none
+          focus-visible:ring-2
+          focus-visible:ring-blue-500
+          focus-visible:ring-offset-4
+        "
+      >
 
 
         {/* =================================

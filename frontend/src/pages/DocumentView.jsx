@@ -150,12 +150,18 @@ export default function DocumentView() {
 
   return (
     <div className="flex min-h-screen bg-gray-50">
-      <Sidebar />
-      <div className="flex-1 p-4 md:p-10 pb-24 md:pb-10">
+
+  <Sidebar />
+
+  <div className="min-w-0 flex-1 p-4 pb-28 md:p-10 md:pb-10">
         <Link to="/dashboard" className="text-blue-600 hover:underline mb-4 inline-block">&larr; Back to Documents</Link>
         
         <div className="bg-white p-8 rounded-lg shadow-md min-h-[80vh] flex flex-col">
-          <h1 className="text-3xl font-bold text-gray-800 mb-2">{doc.filename}</h1>
+          <h1 className="mb-2 wrap-anywhere text-2xl font-bold text-gray-800 md:text-3xl">
+
+            {doc.filename}
+
+          </h1>
           
           {/* Tabs */}
           <div className="flex border-b border-gray-200 mb-6 mt-4 overflow-x-auto sticky top-0 bg-white z-10 scrollbar-hide">

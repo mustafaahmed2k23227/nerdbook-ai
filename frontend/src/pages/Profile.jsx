@@ -914,18 +914,35 @@ export default function Profile() {
   const busy = saving || processingImage;
 
 
-  /* =========================================
-     MAIN PAGE
-  ========================================= */
+/* =========================================
+   MAIN PAGE
+========================================= */
 
-  return (
-    <div className="flex min-h-screen bg-slate-50">
+return (
+  <div className="flex min-h-screen bg-slate-50">
 
-      <Sidebar />
+
+    {/* =====================================
+          SIDEBAR WITH PROFILE INTEGRATION
+       ===================================== */}
+
+    <Sidebar
+      profile={profile}
+
+      busy={busy}
+
+      onLogout={() =>
+      logoutDialog.current?.showModal()
+      }
+      />
+
+
+      {/* =====================================
+           PROFILE PAGE CONTENT
+        ===================================== */}
 
       <main className="min-w-0 flex-1 p-4 pb-28 md:p-8 md:pb-10">
-
-        <div className="mx-auto max-w-5xl space-y-6">
+        <div className="mx-auto max-w-6xl space-y-6">
 
 
           {/* =================================
