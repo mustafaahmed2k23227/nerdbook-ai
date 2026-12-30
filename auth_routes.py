@@ -3,9 +3,6 @@ import binascii
 
 from datetime import datetime, timezone
 from io import BytesIO
-from pydantic import SecretStr
-
-from fastapi.concurrency import run_in_threadpool
 
 from fastapi import (
     APIRouter,
@@ -14,13 +11,17 @@ from fastapi import (
     status
 )
 
+from fastapi.concurrency import run_in_threadpool
+
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pydantic import (
     BaseModel,
     EmailStr,
     Field,
+    SecretStr,
     field_validator
 )
 
@@ -40,13 +41,22 @@ from deps import get_current_user
 
 
 # =========================================
-# ROUTER
+# ROUTER CONFIGURATION
 # =========================================
 
 router = APIRouter(
     prefix="/auth",
     tags=["auth"]
 )
+
+
+# =========================================
+# PASSWORD CONFIGURATION
+# =========================================
+
+MIN_PASSWORD_LENGTH = 12
+
+MAX_PASSWORD_BYTES = 72
 
 
 # =========================================
@@ -65,8 +75,32 @@ AVATAR_SIZE = (256, 256)
 # =========================================
 
 class RegisterRequest(BaseModel):
+
+    full_name: str = Field(
+        min_length=2,
+        max_length=100
+    )
+
     email: EmailStr
-    password: str
+
+    password: SecretStr
+
+    confirm_password: SecretStr
+
+
+    # Remove unnecessary spaces from name
+
+    @field_validator(
+        "full_name",
+        mode="before"
+    )
+    @classmethod
+    def trim_name(cls, value):
+
+        if isinstance(value, str):
+            return value.strip()
+
+        return value
 
 
 # =========================================
@@ -74,8 +108,11 @@ class RegisterRequest(BaseModel):
 # =========================================
 
 class LoginRequest(BaseModel):
+
     email: EmailStr
-    password: str
+
+    password: SecretStr
+
 
 # =========================================
 # CHANGE PASSWORD REQUEST
@@ -186,6 +223,7 @@ class UpdateProfileRequest(BaseModel):
         }
 
         if value not in allowed_values:
+
             raise ValueError(
                 "Invalid gender selection."
             )
@@ -214,6 +252,7 @@ class UpdateProfileRequest(BaseModel):
         }
 
         if value not in allowed_semesters:
+
             raise ValueError(
                 "Invalid semester selection."
             )
@@ -233,6 +272,7 @@ class UpdateProfileRequest(BaseModel):
             return None
 
         if not value.startswith(AVATAR_PREFIX):
+
             raise ValueError(
                 "Invalid profile picture format."
             )
@@ -254,11 +294,10 @@ class UpdateProfileRequest(BaseModel):
             ) as image:
 
                 if image.size != AVATAR_SIZE:
+
                     raise ValueError(
                         "Profile picture must be 256 x 256 pixels."
                     )
-
-                # Re-encode the uploaded image
 
                 output = BytesIO()
 
@@ -284,31 +323,33 @@ class UpdateProfileRequest(BaseModel):
                 "Invalid or corrupted profile picture."
             ) from error
 
+
 # =========================================
 # PASSWORD VALIDATION
 # =========================================
 
-def validate_new_password(
-    password: str
-):
+def validate_new_password(password: str):
 
-    if len(password) < 12:
+    if len(password) < MIN_PASSWORD_LENGTH:
 
         raise HTTPException(
             status_code=400,
             detail=(
-                "Password must contain at least "
-                "12 characters."
+                f"Password must contain at least "
+                f"{MIN_PASSWORD_LENGTH} characters."
             )
         )
 
-    if len(password.encode("utf-8")) > 72:
+    if (
+        len(password.encode("utf-8"))
+        > MAX_PASSWORD_BYTES
+    ):
 
         raise HTTPException(
             status_code=400,
             detail=(
-                "Password cannot exceed "
-                "72 UTF-8 bytes."
+                f"Password cannot exceed "
+                f"{MAX_PASSWORD_BYTES} UTF-8 bytes."
             )
         )
 
@@ -316,13 +357,12 @@ def validate_new_password(
 
         raise HTTPException(
             status_code=400,
-            detail=(
-                "Password cannot contain only spaces."
-            )
+            detail="Password cannot contain only spaces."
         )
 
+
 # =========================================
-# REGISTER USER
+# REGISTER NEW USER
 # =========================================
 
 @router.post("/register")
@@ -331,45 +371,111 @@ async def register(
     db: AsyncSession = Depends(get_db)
 ):
 
-    existing = await db.execute(
-        select(User).where(
-            User.email == data.email
-        )
+    password = data.password.get_secret_value()
+
+    confirm_password = (
+        data.confirm_password.get_secret_value()
     )
 
-    if existing.scalar_one_or_none():
 
-        raise HTTPException(
-            status_code=409,
-            detail="Email already registered"
-        )
+    # =====================================
+    # VALIDATE PASSWORD
+    # =====================================
 
-    if len(data.password.encode("utf-8")) > 72:
+    validate_new_password(password)
+
+
+    # =====================================
+    # CHECK PASSWORD CONFIRMATION
+    # =====================================
+
+    if password != confirm_password:
 
         raise HTTPException(
             status_code=400,
-            detail="Password cannot exceed 72 UTF-8 bytes."
-    )
-    
-    user = User(
-        email=data.email,
-        hashed_password=hash_password(
-            data.password
+            detail="Passwords do not match."
         )
+
+
+    # =====================================
+    # CHECK EXISTING ACCOUNT
+    # =====================================
+
+    query = select(User.id).where(
+        User.email == data.email
+    )
+
+    if await db.scalar(query) is not None:
+
+        raise HTTPException(
+            status_code=409,
+            detail="Email already registered."
+        )
+
+
+    # =====================================
+    # HASH PASSWORD
+    # =====================================
+
+    hashed_password = await run_in_threadpool(
+        hash_password,
+        password
+    )
+
+
+    # =====================================
+    # CREATE USER ACCOUNT
+    # =====================================
+
+    user = User(
+        full_name=data.full_name,
+        email=data.email,
+        hashed_password=hashed_password
     )
 
     db.add(user)
 
-    await db.commit()
+
+    # =====================================
+    # SAVE USER
+    # =====================================
+
+    try:
+
+        await db.commit()
+
+    except IntegrityError:
+
+        await db.rollback()
+
+        if await db.scalar(query) is not None:
+
+            raise HTTPException(
+                status_code=409,
+                detail="Email already registered."
+            )
+
+        raise
 
     await db.refresh(user)
 
+
+    # =====================================
+    # GENERATE ACCESS TOKEN
+    # =====================================
+
     token = create_access_token(
-    user.id,
-    user.token_version
-)
+        user.id,
+        user.token_version
+    )
+
+
+    # =====================================
+    # RETURN AUTHENTICATION RESPONSE
+    # =====================================
 
     return {
+        "message": "Account created successfully.",
         "access_token": token,
         "token_type": "bearer"
     }
@@ -393,20 +499,42 @@ async def login(
 
     user = result.scalar_one_or_none()
 
-    if not user or not verify_password(
-        data.password,
-        user.hashed_password
-    ):
+    password = data.password.get_secret_value()
+
+
+    # =====================================
+    # VERIFY USER CREDENTIALS
+    # =====================================
+
+    if not user:
 
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email or password"
+            detail="Incorrect email or password."
         )
 
+    valid_password = await run_in_threadpool(
+        verify_password,
+        password,
+        user.hashed_password
+    )
+
+    if not valid_password:
+
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect email or password."
+        )
+
+
+    # =====================================
+    # GENERATE ACCESS TOKEN
+    # =====================================
+
     token = create_access_token(
-    user.id,
-    user.token_version
-)
+        user.id,
+        user.token_version
+    )
 
     return {
         "access_token": token,
@@ -449,8 +577,6 @@ async def update_profile(
         exclude_unset=True
     )
 
-    # Only update fields included in the request
-
     for field, value in update_data.items():
 
         if field in {
@@ -473,6 +599,7 @@ async def update_profile(
     await db.refresh(current_user)
 
     return current_user
+
 
 # =========================================
 # CHANGE ACCOUNT PASSWORD
@@ -603,7 +730,7 @@ async def change_password(
 
 
     # =====================================
-    # UPDATE PASSWORD AND SESSION VERSION
+    # UPDATE PASSWORD
     # =====================================
 
     changed_at = datetime.now(timezone.utc)
@@ -616,7 +743,7 @@ async def change_password(
 
 
     # =====================================
-    # GENERATE REPLACEMENT ACCESS TOKEN
+    # GENERATE REPLACEMENT TOKEN
     # =====================================
 
     new_token = create_access_token(
