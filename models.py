@@ -9,18 +9,99 @@ from sqlalchemy import Index
 class User(Base):
     __tablename__ = "users"
 
-    id = Column(Integer, primary_key=True, index=True)
-    email = Column(String, unique=True, index=True, nullable=False)
-    hashed_password = Column(String, nullable=False)
-    
-    
-    full_name = Column(String, nullable=True)
-    gender = Column(String, nullable=True)
-    semester = Column(String, nullable=True)
-    
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    # =========================================
+    # ACCOUNT INFORMATION
+    # =========================================
 
-    documents = relationship("Document", back_populates="owner")
+    id = Column(
+        Integer,
+        primary_key=True,
+        index=True
+    )
+
+    email = Column(
+        String,
+        unique=True,
+        index=True,
+        nullable=False
+    )
+
+    hashed_password = Column(
+        String,
+        nullable=False
+    )
+
+    # =========================================
+    # PERSONAL INFORMATION
+    # =========================================
+
+    full_name = Column(
+        String,
+        nullable=True
+    )
+
+    gender = Column(
+        String,
+        nullable=True
+    )
+
+    avatar = Column(
+        Text,
+        nullable=True
+    )
+
+    # =========================================
+    # ACADEMIC INFORMATION
+    # =========================================
+
+    university = Column(
+        String(150),
+        nullable=True
+    )
+
+    degree = Column(
+        String(120),
+        nullable=True
+    )
+
+    semester = Column(
+        String,
+        nullable=True
+    )
+
+    # =========================================
+    # ACCOUNT SECURITY
+    # =========================================
+
+    password_changed_at = Column(
+        DateTime(timezone=True),
+        nullable=True
+    )
+
+    token_version = Column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0"
+    )
+
+    # =========================================
+    # ACCOUNT CREATION DATE
+    # =========================================
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now()
+    )
+
+    # =========================================
+    # RELATIONSHIPS
+    # =========================================
+
+    documents = relationship(
+        "Document",
+        back_populates="owner"
+    )
 
 class Document(Base):
     __tablename__ = "documents"

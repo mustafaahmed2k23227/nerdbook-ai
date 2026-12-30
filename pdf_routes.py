@@ -29,7 +29,7 @@ from models import User, Document, QuizResult
 from collections import Counter
 from datetime import datetime, date
 from ai_service import generate_study_plan
-from dry_run_service import parse_and_trace
+from dry_run_core import parse_and_trace
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 

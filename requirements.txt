@@ -12,3 +12,4 @@ aiofiles
 openai
 chromadb
 langchain-text-splitters
+Pillow
