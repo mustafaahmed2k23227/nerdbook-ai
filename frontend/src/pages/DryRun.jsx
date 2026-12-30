@@ -9,13 +9,15 @@ import {
 import {
   Play,
   Pause,
-  Terminal,
   Code2,
+  Terminal,
 } from "lucide-react";
 
 import Sidebar from "../components/Sidebar";
 
-import DryTable from "../components/DryTable";
+import DryTable, {
+  ArrayPanel,
+} from "../components/DryTable";
 
 import api from "../api/client";
 
@@ -30,10 +32,69 @@ const Editor = lazy(
 
 
 /* ==========================================
-   BEGINNER C++ EXAMPLES
+   BUILT-IN EXAMPLE PROGRAMS
 ========================================== */
 
 const examples = {
+
+
+  /* ========================================
+     PHASE 4E — ARRAYS
+  ======================================== */
+
+  "Array update": `int a[] = {10, 20, 30};
+a[1] += 5;
+cout << a[1];`,
+
+  "Array traversal": `int a[] = {4, 8, 12, 16};
+
+for (int i = 0; i < 4; i++) {
+    cout << a[i] << " ";
+}`,
+
+  "Array input and sum": `int a[4];
+int sum = 0;
+
+for (int i = 0; i < 4; i++) {
+    cin >> a[i];
+    sum += a[i];
+}
+
+cout << "Sum = " << sum;`,
+
+  "Linear search": `#include <iostream>
+using namespace std;
+
+int main() {
+    int a[] = {12, 7, 25, 9, 7};
+    int key;
+    cin >> key;
+    int found = -1;
+
+    for (int i = 0; i < 5; i++) {
+        if (a[i] == key) {
+            found = i;
+            break;
+        }
+    }
+
+    if (found == -1)
+        cout << "Not found";
+    else
+        cout << "Found at index " << found;
+
+    return 0;
+}`,
+
+  "Largest element": `int a[] = {6, 2, 14, 8};
+int largest = a[0];
+
+for (int i = 1; i < 4; i++) {
+    if (a[i] > largest)
+        largest = a[i];
+}
+
+cout << largest;`,
 
 
   /* ========================================
@@ -47,9 +108,10 @@ cout << x;`,
 
   Division: `int a;
 int b;
+
 cin >> a >> b;
-cout << "Quotient = " << a / b << endl;
-cout << "Remainder = " << a % b;`,
+
+cout << a / b << endl << a % b;`,
 
   Counter: `int x = 5;
 x++;
@@ -60,111 +122,102 @@ cout << x;`,
   Swap: `int a = 3;
 int b = 8;
 int temp = a;
+
 a = b;
 b = temp;
+
 cout << a << " " << b;`,
 
   Average: `double a;
 double b;
+
 cin >> a >> b;
+
 cout << (a + b) / 2;`,
 
   Multiplication: `int a = 4;
 int b = 3;
+
 a = a * b;
+
 cout << a;`,
 
   Subtraction: `int a = 20;
 int b = 8;
+
 cout << a - b;`,
 
   Precedence: `int a = 2;
 int b = 3;
 int c = 4;
-int result = a + b * c;
-cout << result;`,
+
+cout << a + b * c;`,
 
   Parentheses: `int a = 2;
 int b = 3;
 int c = 4;
-int result = (a + b) * c;
-cout << result;`,
+
+cout << (a + b) * c;`,
 
   Area: `int length = 10;
 int width = 5;
-int area = length * width;
-cout << area;`,
+
+cout << length * width;`,
 
 
   /* ========================================
-     PHASE 4C — CONDITIONS
+     CONDITIONAL STATEMENTS
   ======================================== */
 
   "Simple If": `int x = 15;
 
-if (x > 10) {
-    cout << "Greater than 10";
-}`,
+if (x > 10)
+    cout << "Greater than 10";`,
 
-  "Even or Odd": `int number;
+  "Even or Odd": `int n;
 
-cin >> number;
+cin >> n;
 
-if (number % 2 == 0) {
-    cout << "Even Number";
-}
-else {
-    cout << "Odd Number";
-}`,
+if (n % 2 == 0)
+    cout << "Even";
+else
+    cout << "Odd";`,
 
-  "Positive or Negative": `int number;
+  "Positive or Negative": `int n;
 
-cin >> number;
+cin >> n;
 
-if (number > 0) {
+if (n > 0)
     cout << "Positive";
-}
-else if (number < 0) {
+else if (n < 0)
     cout << "Negative";
-}
-else {
-    cout << "Zero";
-}`,
+else
+    cout << "Zero";`,
 
-  "Grade Calculator": `int marks;
+  "Grade Calculator": `int m;
 
-cin >> marks;
+cin >> m;
 
-if (marks >= 80) {
-    cout << "Grade A";
-}
-else if (marks >= 70) {
-    cout << "Grade B";
-}
-else if (marks >= 60) {
-    cout << "Grade C";
-}
-else if (marks >= 50) {
-    cout << "Grade D";
-}
-else {
-    cout << "Fail";
-}`,
+if (m >= 80)
+    cout << "A";
+else if (m >= 70)
+    cout << "B";
+else if (m >= 60)
+    cout << "C";
+else if (m >= 50)
+    cout << "D";
+else
+    cout << "Fail";`,
 
   "Largest of Two": `int a;
 int b;
 
 cin >> a >> b;
 
-if (a > b) {
-    cout << "First number is larger";
-}
-else if (b > a) {
-    cout << "Second number is larger";
-}
-else {
-    cout << "Both numbers are equal";
-}`,
+if (a > b)
+    cout << a;
+else
+    cout << b;`,
 
   "Largest of Three": `int a;
 int b;
@@ -172,290 +225,208 @@ int c;
 
 cin >> a >> b >> c;
 
-if (a >= b && a >= c) {
-    cout << "Largest = " << a;
-}
-else if (b >= a && b >= c) {
-    cout << "Largest = " << b;
-}
-else {
-    cout << "Largest = " << c;
-}`,
+if (a >= b && a >= c)
+    cout << a;
+else if (b >= c)
+    cout << b;
+else
+    cout << c;`,
 
-  "Logical AND": `int marks;
-int attendance;
+  "Logical AND": `int m;
+int a;
 
-cin >> marks >> attendance;
+cin >> m >> a;
 
-if (marks >= 50 && attendance >= 75) {
+if (m >= 50 && a >= 75)
     cout << "Eligible";
-}
-else {
-    cout << "Not Eligible";
-}`,
+else
+    cout << "Not eligible";`,
 
-  "Logical OR": `int number;
+  "Logical OR": `int n;
 
-cin >> number;
+cin >> n;
 
-if (number < 0 || number > 100) {
-    cout << "Invalid Number";
-}
-else {
-    cout << "Valid Number";
-}`,
+if (n < 0 || n > 100)
+    cout << "Invalid";
+else
+    cout << "Valid";`,
 
-  "Logical NOT": `bool isAbsent = false;
+  "Logical NOT": `bool absent = false;
 
-if (!isAbsent) {
-    cout << "Student is Present";
-}
-else {
-    cout << "Student is Absent";
-}`,
+if (!absent)
+    cout << "Present";`,
 
-  "Nested If": `int marks;
-int attendance;
+  "Nested If": `int m;
+int a;
 
-cin >> marks >> attendance;
+cin >> m >> a;
 
-if (marks >= 50) {
+if (m >= 50) {
 
-    if (attendance >= 75) {
+    if (a >= 75)
         cout << "Passed";
-    }
-    else {
-        cout << "Low Attendance";
-    }
+    else
+        cout << "Low attendance";
 
 }
-else {
-    cout << "Failed";
-}`,
+else
+    cout << "Failed";`,
 
   "Discount Calculator": `int amount;
-int discount = 0;
 
 cin >> amount;
 
-if (amount >= 5000) {
-    discount = amount * 10 / 100;
-}
+int discount = 0;
 
-int total = amount - discount;
+if (amount >= 5000)
+    discount = amount / 10;
 
-cout << "Final Amount = " << total;`,
+cout << amount - discount;`,
 
 
   /* ========================================
-     PHASE 4D — LOOPS
+     LOOPS
   ======================================== */
 
-  "Simple For Loop": `for (int i = 1; i <= 5; i++) {
-
-    cout << i << " ";
-
-}`,
+  "Simple For Loop": `for (int i = 1; i <= 5; i++)
+    cout << i << " ";`,
 
   "Sum of Numbers": `int sum = 0;
 
-for (int i = 1; i <= 5; i++) {
-
+for (int i = 1; i <= 5; i++)
     sum += i;
 
-}
-
-cout << "Sum = " << sum;`,
+cout << sum;`,
 
   "While Loop": `int i = 1;
 
 while (i <= 5) {
-
     cout << i << " ";
-
     i++;
-
 }`,
 
   "Do While Loop": `int i = 1;
 
 do {
-
     cout << i << " ";
-
     i++;
-
 } while (i <= 5);`,
 
-  "Countdown": `int i = 5;
+  Countdown: `int i = 5;
 
 while (i > 0) {
-
     cout << i << endl;
-
     i--;
+}`,
 
-}
-
-cout << "Finished";`,
-
-  "Factorial": `int n;
-int factorial = 1;
+  Factorial: `int n;
 
 cin >> n;
 
-for (int i = 1; i <= n; i++) {
+int f = 1;
 
-    factorial *= i;
+for (int i = 1; i <= n; i++)
+    f *= i;
 
-}
+cout << f;`,
 
-cout << "Factorial = " << factorial;`,
+  "Multiplication Table": `int n;
 
-  "Multiplication Table": `int number;
+cin >> n;
 
-cin >> number;
+for (int i = 1; i <= 10; i++)
+    cout << n << " x " << i << " = " << n * i << endl;`,
 
-for (int i = 1; i <= 10; i++) {
+  "Even Numbers": `for (int i = 1; i <= 10; i++)
 
-    cout << number << " x " << i;
-    cout << " = " << number * i << endl;
+    if (i % 2 == 0)
+        cout << i << " ";`,
 
-}`,
+  "Odd Numbers": `for (int i = 1; i <= 10; i++)
 
-  "Even Numbers": `for (int i = 1; i <= 10; i++) {
-
-    if (i % 2 == 0) {
-
-        cout << i << " ";
-
-    }
-
-}`,
-
-  "Odd Numbers": `for (int i = 1; i <= 10; i++) {
-
-    if (i % 2 != 0) {
-
-        cout << i << " ";
-
-    }
-
-}`,
+    if (i % 2 != 0)
+        cout << i << " ";`,
 
   "Break Statement": `for (int i = 1; i <= 10; i++) {
 
-    if (i == 5) {
-
+    if (i == 5)
         break;
 
-    }
-
     cout << i << " ";
-
 }`,
 
   "Continue Statement": `for (int i = 1; i <= 5; i++) {
 
-    if (i == 3) {
-
+    if (i == 3)
         continue;
 
-    }
-
     cout << i << " ";
-
 }`,
 
-  "Nested Loops": `for (int i = 1; i <= 3; i++) {
+  "Nested Loops": `for (int i = 1; i <= 3; i++)
 
-    for (int j = 1; j <= 2; j++) {
+    for (int j = 1; j <= 2; j++)
 
-        cout << i << " " << j << endl;
-
-    }
-
-}`,
+        cout << i << " " << j << endl;`,
 
   "Star Pattern": `for (int i = 1; i <= 4; i++) {
 
-    for (int j = 1; j <= i; j++) {
-
+    for (int j = 1; j <= i; j++)
         cout << "*";
 
-    }
-
     cout << endl;
-
 }`,
 
   "Reverse Star Pattern": `for (int i = 4; i >= 1; i--) {
 
-    for (int j = 1; j <= i; j++) {
-
+    for (int j = 1; j <= i; j++)
         cout << "*";
 
-    }
-
     cout << endl;
-
 }`,
 
   "Number Pattern": `for (int i = 1; i <= 4; i++) {
 
-    for (int j = 1; j <= i; j++) {
-
+    for (int j = 1; j <= i; j++)
         cout << j;
 
-    }
-
     cout << endl;
-
 }`,
 
-  "Sum of Digits": `int number;
+  "Sum of Digits": `int n;
+
+cin >> n;
+
 int sum = 0;
 
-cin >> number;
-
-while (number > 0) {
-
-    int digit = number % 10;
-
-    sum += digit;
-
-    number /= 10;
-
+while (n > 0) {
+    sum += n % 10;
+    n /= 10;
 }
 
-cout << "Sum of digits = " << sum;`,
+cout << sum;`,
 
-  "Reverse a Number": `int number;
-int reverse = 0;
+  "Reverse a Number": `int n;
 
-cin >> number;
+cin >> n;
 
-while (number > 0) {
+int r = 0;
 
-    int digit = number % 10;
-
-    reverse = reverse * 10 + digit;
-
-    number /= 10;
-
+while (n > 0) {
+    r = r * 10 + n % 10;
+    n /= 10;
 }
 
-cout << "Reversed number = " << reverse;`,
+cout << r;`,
 
   "Fibonacci Series": `int a = 0;
 int b = 1;
-int next = 0;
 
 for (int i = 1; i <= 8; i++) {
 
     cout << a << " ";
 
-    next = a + b;
+    int next = a + b;
 
     a = b;
 
@@ -465,21 +436,20 @@ for (int i = 1; i <= 8; i++) {
 
 };
 
+
 /* ==========================================
    DEFAULT PROGRAM INPUTS
 ========================================== */
 
 const defaults = {
 
+  "Linear search": "25",
 
-  // Arithmetic examples
+  "Array input and sum": "3 4 5 6",
 
   Division: "17 5",
 
   Average: "7 4",
-
-
-  // Conditional examples
 
   "Even or Odd": "17",
 
@@ -499,9 +469,6 @@ const defaults = {
 
   "Discount Calculator": "6000",
 
-
-  // Loop examples
-
   Factorial: "5",
 
   "Multiplication Table": "7",
@@ -512,48 +479,23 @@ const defaults = {
 
 };
 
+
 /* ==========================================
    REUSABLE STYLES
 ========================================== */
 
-const card = `
-  min-w-0
-  rounded-2xl
-  border
-  border-slate-200
-  bg-white
-  p-4
-  shadow-sm
-`;
+const card =
+  "min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm";
 
-const btn = `
-  rounded-lg
-  border
-  border-slate-200
-  px-3
-  py-2
-  text-sm
-  hover:bg-slate-50
-  disabled:opacity-40
-`;
+const btn =
+  "rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50 disabled:opacity-40";
 
-const blue = `
-  flex
-  items-center
-  gap-2
-  rounded-lg
-  bg-blue-600
-  px-4
-  py-2
-  text-sm
-  font-semibold
-  text-white
-  disabled:opacity-40
-`;
+const blue =
+  "flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40";
 
 
 /* ==========================================
-   MAIN COMPONENT
+   MAIN DRY RUN COMPONENT
 ========================================== */
 
 export default function DryRun() {
@@ -564,11 +506,11 @@ export default function DryRun() {
   ======================================== */
 
   const [example, setExample] = useState(
-    "Addition"
+    "Array update"
   );
 
   const [code, setCode] = useState(
-    examples.Addition
+    examples["Array update"]
   );
 
   const [stdin, setStdin] = useState("");
@@ -634,7 +576,7 @@ export default function DryRun() {
 
 
   /* ========================================
-     JUMP TO A SPECIFIC STEP
+     JUMP TO STEP
   ======================================== */
 
   function jump(i) {
@@ -650,13 +592,7 @@ export default function DryRun() {
      HANDLE CODE AND INPUT CHANGES
   ======================================== */
 
-  function edit(
-
-    value = "",
-
-    input = stdin
-
-  ) {
+  function edit(value = "", input = stdin) {
 
     jump(0);
 
@@ -674,7 +610,7 @@ export default function DryRun() {
 
 
   /* ========================================
-     LOAD BUILT-IN EXAMPLE
+     LOAD EXAMPLE PROGRAM
   ======================================== */
 
   function load(name) {
@@ -716,7 +652,7 @@ export default function DryRun() {
 
 
   /* ========================================
-     AUTOMATIC EXECUTION PLAYBACK
+     AUTOMATIC PLAYBACK
   ======================================== */
 
   useEffect(() => {
@@ -731,6 +667,7 @@ export default function DryRun() {
     const timer = setTimeout(() => {
 
       setIndex(index + 1);
+
 
       if (index + 1 === last) {
 
@@ -747,7 +684,7 @@ export default function DryRun() {
 
 
   /* ========================================
-     ACTIVE CODE LINE HIGHLIGHTING
+     ACTIVE LINE HIGHLIGHTING
   ======================================== */
 
   useEffect(() => {
@@ -832,9 +769,6 @@ export default function DryRun() {
 
     try {
 
-
-      // Send code and program input
-
       const { data } = await api.post(
 
         "/pdf/dryrun/execute",
@@ -850,8 +784,6 @@ export default function DryRun() {
       );
 
 
-      // Check response
-
       if (!data.trace?.length) {
 
         throw new Error(
@@ -865,18 +797,10 @@ export default function DryRun() {
       }
 
 
-      // Check updated backend compatibility
-
-      if (
-
-        !Number.isInteger(
-          data.trace[0].sourceLine
-        )
-
-      ) {
+      if (!data.trace[0].arrays) {
 
         throw new Error(
-          "Restart the updated backend."
+          "Restart the Phase 4E backend."
         );
 
       }
@@ -887,8 +811,7 @@ export default function DryRun() {
 
     } catch (err) {
 
-      const d =
-        err.response?.data?.detail;
+      const d = err.response?.data?.detail;
 
 
       setError(
@@ -952,9 +875,7 @@ export default function DryRun() {
       <main className="min-w-0 flex-1 p-4 pb-28 md:p-8">
 
 
-        {/* ==================================
-            PAGE HEADER
-        ================================== */}
+        {/* PAGE HEADER */}
 
         <h1 className="text-2xl font-bold md:text-3xl">
 
@@ -964,15 +885,13 @@ export default function DryRun() {
 
         <p className="mb-6 mt-2 text-sm text-slate-600">
 
-          Use one statement per line.
-          Enter input values before running.
+          Trace a snippet or a simple int main()
+          program. Limit of 200 steps.
 
         </p>
 
 
-        {/* ==================================
-            MAIN WORKSPACE
-        ================================== */}
+        {/* MAIN WORKSPACE */}
 
         <div className="grid items-start gap-5 lg:grid-cols-2">
 
@@ -984,9 +903,7 @@ export default function DryRun() {
           <div className="min-w-0 space-y-4">
 
 
-            {/* ==================================
-                CODE EDITOR
-            ================================== */}
+            {/* CODE EDITOR */}
 
             <section className={card}>
 
@@ -1003,48 +920,44 @@ export default function DryRun() {
 
                 {/* EXAMPLE SELECTOR */}
 
-                <select
+                  <select
 
-                  className={btn}
+                    className={btn}
 
-                  aria-label="Load example"
+                    aria-label="Load example"
 
-                  value=""
+                    value={example}
 
-                  disabled={busy}
+                    disabled={busy}
 
-                  onChange={(e) =>
-                    load(e.target.value)
-                  }
+                    onChange={(e) =>
+                      load(e.target.value)
+                    }
 
-                >
+                  >
 
-                  <option disabled value="">
+                    {Object.keys(examples).map((name) => (
 
-                    Load example
+                      <option
 
-                  </option>
+                        key={name}
 
-                  {Object.keys(examples).map(
-                    (name) => (
+                        value={name}
 
-                      <option key={name}>
+                      >
 
                         {name}
 
                       </option>
 
-                    )
-                  )}
+                    ))}
 
-                </select>
+                  </select>
 
               </div>
 
 
-              {/* ==================================
-                  MONACO EDITOR
-              ================================== */}
+              {/* MONACO EDITOR */}
 
               <div
 
@@ -1062,11 +975,7 @@ export default function DryRun() {
 
                     e.stopPropagation();
 
-                    if (!e.repeat) {
-
-                      run();
-
-                    }
+                    if (!e.repeat) run();
 
                   }
 
@@ -1075,11 +984,7 @@ export default function DryRun() {
               >
 
                 <Suspense
-
-                  fallback={
-                    <p>Loading editor…</p>
-                  }
-
+                  fallback={<p>Loading editor…</p>}
                 >
 
                   <Editor
@@ -1129,9 +1034,7 @@ export default function DryRun() {
               </div>
 
 
-              {/* ==================================
-                  PROGRAM INPUT - CIN
-              ================================== */}
+              {/* PROGRAM INPUT */}
 
               <label className="mt-4 block text-sm font-semibold">
 
@@ -1162,13 +1065,7 @@ export default function DryRun() {
 
                   onChange={(e) =>
 
-                    edit(
-
-                      code,
-
-                      e.target.value
-
-                    )
+                    edit(code, e.target.value)
 
                   }
 
@@ -1177,14 +1074,9 @@ export default function DryRun() {
               </label>
 
 
-              {/* ==================================
-                  EDITOR ACTION BUTTONS
-              ================================== */}
+              {/* EDITOR CONTROLS */}
 
               <div className="mt-3 flex flex-wrap gap-2">
-
-
-                {/* COPY */}
 
                 <button
 
@@ -1201,8 +1093,6 @@ export default function DryRun() {
                 </button>
 
 
-                {/* RESET */}
-
                 <button
 
                   className={btn}
@@ -1218,8 +1108,6 @@ export default function DryRun() {
                 </button>
 
 
-                {/* CLEAR */}
-
                 <button
 
                   className={btn}
@@ -1234,8 +1122,6 @@ export default function DryRun() {
 
                 </button>
 
-
-                {/* RUN CODE */}
 
                 <button
 
@@ -1255,29 +1141,19 @@ export default function DryRun() {
 
                 >
 
-                  {busy
-
-                    ? "Running…"
-
-                    : "Run Code"}
+                  {busy ? "Running…" : "Run Code"}
 
                 </button>
 
               </div>
 
 
-              {/* KEYBOARD SHORTCUT */}
-
               <p
-
                 role="status"
-
                 className="mt-2 text-xs text-slate-500"
-
               >
 
-                {notice ||
-                  "Ctrl / Cmd + Enter to run"}
+                {notice || "Ctrl / Cmd + Enter to run"}
 
               </p>
 
@@ -1329,9 +1205,7 @@ export default function DryRun() {
           <div className="min-w-0 space-y-4">
 
 
-            {/* ==================================
-                EXECUTION ERROR BANNER
-            ================================== */}
+            {/* EXECUTION ERROR BANNER */}
 
             {trace[last]?.error && (
 
@@ -1376,16 +1250,11 @@ export default function DryRun() {
               </h2>
 
 
-              {/* API ERROR */}
-
               {error ? (
 
                 <p
-
                   role="alert"
-
                   className="mt-4 text-red-700"
-
                 >
 
                   {error}
@@ -1394,9 +1263,6 @@ export default function DryRun() {
 
 
               ) : !step ? (
-
-
-                /* EMPTY STATE */
 
                 <p className="py-8 text-sm text-slate-500">
 
@@ -1414,9 +1280,7 @@ export default function DryRun() {
                 <>
 
 
-                  {/* ==================================
-                      CURRENT STEP INFORMATION
-                  ================================== */}
+                  {/* STEP INFORMATION */}
 
                   <div className="mt-4 flex justify-between text-sm">
 
@@ -1435,9 +1299,7 @@ export default function DryRun() {
                   </div>
 
 
-                  {/* ==================================
-                      INTERACTIVE PROGRESS BAR
-                  ================================== */}
+                  {/* PROGRESS SLIDER */}
 
                   <input
 
@@ -1464,14 +1326,10 @@ export default function DryRun() {
                   />
 
 
-                  {/* ==================================
-                      PLAYBACK CONTROLS
-                  ================================== */}
+                  {/* PLAYBACK CONTROLS */}
 
                   <div className="flex flex-wrap gap-2">
 
-
-                    {/* RESTART */}
 
                     <button
 
@@ -1485,8 +1343,6 @@ export default function DryRun() {
 
                     </button>
 
-
-                    {/* PREVIOUS */}
 
                     <button
 
@@ -1504,8 +1360,6 @@ export default function DryRun() {
 
                     </button>
 
-
-                    {/* PLAY / PAUSE / REPLAY */}
 
                     <button
 
@@ -1546,8 +1400,6 @@ export default function DryRun() {
                     </button>
 
 
-                    {/* NEXT */}
-
                     <button
 
                       className={btn}
@@ -1587,13 +1439,7 @@ export default function DryRun() {
 
                       {[0.5, 1, 2].map((n) => (
 
-                        <option
-
-                          key={n}
-
-                          value={n}
-
-                        >
+                        <option key={n} value={n}>
 
                           {n}×
 
@@ -1647,87 +1493,21 @@ export default function DryRun() {
 
                     </strong>
 
-                    {/* ==========================================
-                          CURRENT LOOP ITERATION
-                      ========================================== */}
 
-                      {step.iterations?.length > 0 && (
+                    {/* LOOP ITERATION */}
 
-                        <div
+                    {!!step.iterations.length && (
 
-                          className="
-                            rounded-xl
-                            border
-                            border-purple-100
-                            bg-purple-50
-                            p-3
-                          "
+                      <p className="text-purple-700">
 
-                        >
+                        Iteration{" "}
 
-                          <p
+                        {step.iterations.join(" → ")}
 
-                            className="
-                              mb-2
-                              text-xs
-                              font-semibold
-                              uppercase
-                              tracking-wide
-                              text-purple-700
-                            "
+                      </p>
 
-                          >
+                    )}
 
-                            Loop Iteration
-
-                          </p>
-
-
-                          <div className="flex flex-wrap gap-2">
-
-                            {step.iterations.map((iteration, level) => (
-
-                              <span
-
-                                key={level}
-
-                                className="
-                                  rounded-lg
-                                  border
-                                  border-purple-200
-                                  bg-white
-                                  px-3
-                                  py-2
-                                  text-sm
-                                  font-semibold
-                                  text-purple-800
-                                "
-
-                              >
-
-                                {step.iterations.length === 1
-
-                                  ? `Iteration ${iteration}`
-
-                                  : level === 0
-
-                                  ? `Outer Loop: ${iteration}`
-
-                                  : level === 1
-
-                                  ? `Inner Loop: ${iteration}`
-
-                                  : `Loop ${level + 1}: ${iteration}`}
-
-                              </span>
-
-                            ))}
-
-                          </div>
-
-                        </div>
-
-                      )}
 
                     {/* CURRENT STATEMENT */}
 
@@ -1738,17 +1518,19 @@ export default function DryRun() {
                     </code>
 
 
-                    {/* MATHEMATICAL CALCULATION */}
+                    {/* CALCULATION */}
 
                     {step.calculation && (
 
                       <div
+
                         className="
                           rounded-lg
                           bg-blue-50
                           p-3
                           text-blue-800
                         "
+
                       >
 
                         Calculation
@@ -1797,7 +1579,20 @@ export default function DryRun() {
 
 
             {/* ==================================
-                LIVE VARIABLES TABLE
+                PHASE 4E ARRAY VISUALIZER
+            ================================== */}
+
+            <ArrayPanel
+
+              step={step}
+
+              previous={trace[index - 1]}
+
+            />
+
+
+            {/* ==================================
+                LIVE VARIABLE TABLE
             ================================== */}
 
             <section className={card}>
@@ -1811,12 +1606,7 @@ export default function DryRun() {
 
               {!rows.length ? (
 
-                <p>
-
-                  No variables yet.
-
-                </p>
-
+                <p>No scalar variables yet.</p>
 
               ) : (
 
@@ -1844,11 +1634,8 @@ export default function DryRun() {
                         ].map((h) => (
 
                           <th
-
                             key={h}
-
                             className="p-2"
-
                           >
 
                             {h}
@@ -1868,14 +1655,10 @@ export default function DryRun() {
 
                       {rows.map(([name, v]) => {
 
-
                         const fresh =
                           !Object.hasOwn(
-
                             previous,
-
                             name
-
                           );
 
 
@@ -1904,9 +1687,6 @@ export default function DryRun() {
 
                           >
 
-
-                            {/* VARIABLE NAME AND TYPE */}
-
                             <td className="p-2 font-mono">
 
                               {name}
@@ -1921,8 +1701,6 @@ export default function DryRun() {
 
                             </td>
 
-
-                            {/* PREVIOUS VALUE */}
 
                             <td className="p-2">
 
@@ -1941,16 +1719,12 @@ export default function DryRun() {
                             </td>
 
 
-                            {/* CURRENT VALUE */}
-
                             <td className="p-2 font-bold">
 
                               {String(v ?? "Unset")}
 
                             </td>
 
-
-                            {/* CHANGE STATUS */}
 
                             <td className="p-2">
 

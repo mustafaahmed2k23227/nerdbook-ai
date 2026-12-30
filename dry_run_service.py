@@ -1,329 +1,78 @@
-import json
-import math
-import operator
 import re
 
-from contextlib import contextmanager
+from dry_run_core import (
 
+    Runner,
 
-# ==========================================
-# EXECUTION LIMITS
-# ==========================================
+    TOKEN,
 
-MAX_STEPS = 200
+    TYPES,
 
-
-# ==========================================
-# SUPPORTED DATA TYPES
-# ==========================================
-
-TYPES = {
-    "int",
-    "float",
-    "double",
-    "bool",
-    "char",
-}
-
-
-# ==========================================
-# RESERVED KEYWORDS
-# ==========================================
-
-RESERVED = TYPES | set(
-
-    "if else while for do break continue "
-    "true false cin cout endl std switch return"
-
-    .split()
+    cast,
 
 )
 
 
 # ==========================================
-# OPERATOR PRECEDENCE
+# ARRAY TOKEN SUPPORT
 # ==========================================
 
-PREC = {
+LEXER = re.compile(
 
-    "||": 1,
+    TOKEN.pattern + r"|[\[\],]",
 
-    "&&": 2,
-
-    "==": 3,
-
-    "!=": 3,
-
-    "<": 4,
-
-    ">": 4,
-
-    "<=": 4,
-
-    ">=": 4,
-
-    "+": 5,
-
-    "-": 5,
-
-    "*": 6,
-
-    "/": 6,
-
-    "%": 6,
-
-}
-
-
-# ==========================================
-# SUPPORTED OPERATORS
-# ==========================================
-
-OPS = {
-
-    "+": operator.add,
-
-    "-": operator.sub,
-
-    "*": operator.mul,
-
-    "==": operator.eq,
-
-    "!=": operator.ne,
-
-    "<": operator.lt,
-
-    ">": operator.gt,
-
-    "<=": operator.le,
-
-    ">=": operator.ge,
-
-}
-
-
-# ==========================================
-# C++ TOKEN PATTERN
-# ==========================================
-
-TOKEN = re.compile(
-
-    r'\s+|//[^\n]*|/\*[\s\S]*?\*/|#\s*include\s*<iostream>'
-
-    r'|"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)\''
-
-    r'|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fF]?'
-
-    r'|[A-Za-z_]\w*|<<|>>|::|\+\+|--|&&|\|\||[=!<>+*/%-]=|[{}();=<>!+*/%-]',
-
-    re.ASCII
+    TOKEN.flags
 
 )
 
 
 # ==========================================
-# NUMERIC CONVERSION
+# ARRAY SAFETY LIMITS
 # ==========================================
 
-def number(v):
+MAX_ARRAY = 64
 
-    return ord(v) if isinstance(v, str) else v
-
-
-# ==========================================
-# NUMERIC SAFETY CHECKS
-# ==========================================
-
-def check(v):
-
-    if (
-
-        type(v) is int
-
-        and not -(2**31) <= v < 2**31
-
-    ):
-
-        raise ValueError(
-            "Integer outside the 32-bit range."
-        )
-
-
-    if (
-
-        type(v) is float
-
-        and not math.isfinite(v)
-
-    ):
-
-        raise ValueError(
-            "Number is too large."
-        )
-
-
-    return v
+MAX_CELLS = 128
 
 
 # ==========================================
-# DATA TYPE CONVERSION
+# PROGRAM RETURN HANDLING
 # ==========================================
 
-def cast(kind, v):
+class EndMain(Exception):
 
-    x = number(v)
-
-
-    if kind == "bool":
-
-        return bool(x)
-
-
-    if kind == "char":
-
-        if not 0 <= int(x) <= 127:
-
-            raise ValueError(
-                "Use an ASCII character."
-            )
-
-        return chr(int(x))
-
-
-    return check(
-
-        int(x)
-
-        if kind == "int"
-
-        else float(x)
-
-    )
+    pass
 
 
 # ==========================================
-# CONSOLE OUTPUT FORMATTING
+# EXTENDED C++ EXECUTION ENGINE
 # ==========================================
 
-def show(v):
-
-    if type(v) is bool:
-
-        return str(int(v))
-
-
-    return (
-
-        format(v, ".6g")
-
-        if type(v) is float
-
-        else str(v)
-
-    )
-
-
-# ==========================================
-# ARITHMETIC AND COMPARISON OPERATIONS
-# ==========================================
-
-def calc(a, op, b):
-
-    a, b = number(a), number(b)
-
-
-    if op in OPS:
-
-        return check(
-
-            OPS[op](a, b)
-
-        )
-
-
-    # Division by zero protection
-
-    if b == 0:
-
-        raise ValueError(
-            "Division or remainder by zero."
-        )
-
-
-    # Floating-point division
-
-    if (
-
-        isinstance(a, float)
-
-        or isinstance(b, float)
-
-    ):
-
-        if op == "%":
-
-            raise ValueError(
-                "Use whole numbers with %."
-            )
-
-        return check(a / b)
-
-
-    # C++ integer division
-
-    q = abs(a) // abs(b)
-
-    if (a < 0) != (b < 0):
-
-        q = -q
-
-
-    check(q)
-
-
-    return q if op == "/" else a - q * b
-
-
-# ==========================================
-# C++ DRY RUN EXECUTION ENGINE
-# ==========================================
-
-class Runner:
+class ArrayRunner(Runner):
 
 
     def __init__(self, code, stdin):
 
-        self.code = code
-
-        self.inputs = iter(stdin.split())
-
-        self.tokens = []
-
-        self.i = 0
-
-        self.line = 1
-
-        self.trace = []
-
-        self.values = {}
-
-        self.types = {}
-
-        self.locals = [set()]
+        super().__init__(code, stdin)
 
 
-        # Track current loop iterations
+        # Track array reads
 
-        self.path = []
+        self.reads = []
 
 
-        # Track total console output
+        # Track array writes
 
-        self.output_size = 0
+        self.writes = []
+
+
+        # Track main function
+
+        self.in_main = False
 
 
     # ======================================
-    # TOKENIZE COMPLETE PROGRAM
+    # TOKENIZE PROGRAM WITH ARRAY SUPPORT
     # ======================================
 
     def scan(self):
@@ -333,16 +82,21 @@ class Runner:
 
         while pos < len(self.code):
 
-            m = TOKEN.match(
+            m = LEXER.match(
+
                 self.code,
+
                 pos
+
             )
 
 
             if not m:
 
                 raise ValueError(
+
                     "Unsupported symbol or unfinished quote."
+
                 )
 
 
@@ -370,7 +124,9 @@ class Runner:
                 ):
 
                     raise ValueError(
+
                         "Program is too complex."
+
                     )
 
 
@@ -406,266 +162,85 @@ class Runner:
 
 
     # ======================================
-    # CURRENT TOKEN
-    # ======================================
-
-    @property
-    def token(self):
-
-        return self.tokens[self.i][0]
-
-
-    # ======================================
-    # CURRENT SOURCE LINE
-    # ======================================
-
-    @property
-    def row(self):
-
-        return self.tokens[self.i][1]
-
-
-    # ======================================
-    # CONSUME TOKEN
-    # ======================================
-
-    def eat(self, s):
-
-        if self.token != s:
-
-            return False
-
-        self.i += 1
-
-        return True
-
-
-    # ======================================
-    # EXPECT REQUIRED TOKEN
-    # ======================================
-
-    def need(self, s):
-
-        if not self.eat(s):
-
-            if (
-
-                s in (")", ";")
-
-                and self.token == "="
-
-            ):
-
-                raise ValueError(
-
-                    "Use == for comparison. "
-
-                    "A single = assigns a value."
-
-                )
-
-
-            raise ValueError(
-                f"Expected '{s}'."
-            )
-
-
-    # ======================================
-    # VALIDATE VARIABLE NAMES
+    # VARIABLE OR ARRAY ELEMENT
     # ======================================
 
     def name(self):
 
-        s = self.token
+        name = super().name()
 
 
-        if (
+        # Normal variable
 
-            s in RESERVED
+        if not self.eat("["):
 
-            or not re.fullmatch(
-
-                r"[A-Za-z_]\w{0,39}",
-
-                s
-
-            )
-
-        ):
-
-            raise ValueError(
-                "Expected a variable name."
-            )
+            return name
 
 
-        self.i += 1
+        # Array element
 
-        return s
+        index = self.expr()
 
-
-    # ======================================
-    # GET ORIGINAL SOURCE STATEMENT
-    # ======================================
-
-    def source(self, start):
-
-        return self.code[
-
-            self.tokens[start][2]:
-
-            self.tokens[self.i - 1][3]
-
-        ].strip()
+        self.need("]")
 
 
-    # ======================================
-    # PARSE EXPRESSIONS
-    # ======================================
-
-    def expr(self, level=1, depth=0):
-
-        if depth > 48:
+        if self.token == "[":
 
             raise ValueError(
-                "Expression nested too deeply."
-            )
 
-
-        t = self.token
-
-
-        # Parentheses
-
-        if self.eat("("):
-
-            node = self.expr(
-
-                1,
-
-                depth + 1
-
-            )
-
-            self.need(")")
-
-
-        # Unary operators
-
-        elif t in ("!", "+", "-"):
-
-            self.i += 1
-
-            node = (
-
-                "unary",
-
-                t,
-
-                self.expr(
-
-                    7,
-
-                    depth + 1
-
-                )
+                "Only one-dimensional arrays are supported."
 
             )
 
 
-        # Literal values
+        return (
 
-        elif (
+            name,
 
-            t in ("true", "false")
+            index
 
-            or t.startswith(("'", "."))
-
-            or t[:1].isdigit()
-
-        ):
-
-            self.i += 1
-
-            node = ("literal", t)
-
-
-        # Variable reference
-
-        else:
-
-            node = (
-
-                "var",
-
-                self.name()
-
-            )
-
-
-        # Operator precedence
-
-        while PREC.get(
-            self.token,
-            0
-        ) >= level:
-
-            op = self.token
-
-            self.i += 1
-
-            node = (
-
-                "binary",
-
-                op,
-
-                node,
-
-                self.expr(
-
-                    PREC[op] + 1,
-
-                    depth + 1
-
-                )
-
-            )
-
-
-        return node
+        )
 
 
     # ======================================
-    # PARSE DECLARATIONS AND UPDATES
+    # VARIABLE AND ARRAY DECLARATIONS
     # ======================================
 
     def simple(self, allow_declaration=True):
 
 
-        # Variable declaration
+        # Existing arithmetic operations
 
         if (
 
-            allow_declaration
+            not allow_declaration
 
-            and self.token in TYPES
+            or self.token not in TYPES
 
         ):
 
-            kind = self.token
+            return super().simple(
 
-            self.i += 1
+                allow_declaration
 
-            name = self.name()
+            )
 
 
-            return (
+        kind = self.token
 
-                "declare",
+        self.i += 1
 
-                kind,
 
-                name,
+        name = super().name()
+
+
+        # ==================================
+        # NORMAL VARIABLE DECLARATION
+        # ==================================
+
+        if not self.eat("["):
+
+            rhs = (
 
                 self.expr()
 
@@ -676,629 +251,159 @@ class Runner:
             )
 
 
-        # Prefix increment and decrement
+            return (
 
-        prefix = self.token in ("++", "--")
+                "declare",
 
-        op = self.token
+                kind,
 
+                name,
 
-        if prefix:
+                rhs
 
-            self.i += 1
-
-
-        name = self.name()
+            )
 
 
-        # Assignment and postfix operators
+        # ==================================
+        # ARRAY SIZE
+        # ==================================
 
-        if not prefix:
+        size = (
 
-            op = self.token
+            None
 
-
-            if op not in (
-
-                "=",
-
-                "+=",
-
-                "-=",
-
-                "*=",
-
-                "/=",
-
-                "%=",
-
-                "++",
-
-                "--",
-
-            ):
-
-                raise ValueError(
-                    "Expected an assignment or increment."
-                )
-
-
-            self.i += 1
-
-
-        rhs = (
-
-            ("literal", "1")
-
-            if op in ("++", "--")
+            if self.token == "]"
 
             else self.expr()
 
         )
 
 
-        # Convert compound assignments
+        self.need("]")
 
-        if op != "=":
 
-            rhs = (
+        # Reject multidimensional arrays
 
-                "binary",
+        if self.token == "[":
 
-                op[0],
+            raise ValueError(
 
-                ("var", name),
+                "Use a one-dimensional array."
 
-                rhs,
+            )
+
+
+        # ==================================
+        # ARRAY INITIALIZATION
+        # ==================================
+
+        if self.eat("=") and self.token != "{":
+
+            raise ValueError(
+
+                "Use braces around array values."
+
+            )
+
+
+        initial = None
+
+
+        if self.eat("{"):
+
+            initial = []
+
+
+            while not self.eat("}"):
+
+                initial.append(
+
+                    self.expr()
+
+                )
+
+
+                if not self.eat(","):
+
+                    self.need("}")
+
+                    break
+
+
+        # Array without size or values
+
+        if size is None and not initial:
+
+            raise ValueError(
+
+                "Provide an array size or a nonempty initializer."
 
             )
 
 
         return (
 
-            "update",
+            "array",
+
+            kind,
 
             name,
 
-            rhs
+            size,
+
+            initial
 
         )
 
 
     # ======================================
-    # PARSE CONDITION
+    # HANDLE RETURN STATEMENTS
     # ======================================
 
-    def condition(self):
+    def statement(
 
-        self.need("(")
+        self,
 
-        test = self.expr()
+        depth=0,
 
-        self.need(")")
+        inside=False
 
-        return test
-
-
-    # ======================================
-    # PARSE INDIVIDUAL STATEMENTS
-    # ======================================
-
-    def statement(self, depth=0, inside=False):
-
-        start = self.i
-
-        n = self.line = self.row
+    ):
 
 
-        if depth > 32:
+        if self.token != "return":
 
-            raise ValueError(
-                "Too many nested blocks."
-            )
+            return super().statement(
 
-
-        # ==================================
-        # CODE BLOCKS
-        # ==================================
-
-        if self.eat("{"):
-
-            body = []
-
-
-            while not self.eat("}"):
-
-                if not self.token:
-
-                    self.line = n
-
-                    raise ValueError(
-                        "Missing } for this block."
-                    )
-
-
-                body.append(
-
-                    self.statement(
-
-                        depth + 1,
-
-                        inside
-
-                    )
-
-                )
-
-
-            return (
-
-                n,
-
-                "{",
-
-                "block",
-
-                body
-
-            )
-
-
-        # ==================================
-        # EMPTY STATEMENT
-        # ==================================
-
-        if self.eat(";"):
-
-            return (
-
-                n,
-
-                ";",
-
-                "empty"
-
-            )
-
-
-        # ==================================
-        # IF / ELSE IF / ELSE
-        # ==================================
-
-        if self.eat("if"):
-
-            test = self.condition()
-
-            label = self.source(start)
-
-
-            yes = self.statement(
-
-                depth + 1,
+                depth,
 
                 inside
 
             )
 
 
-            other = self.row
+        n = self.line = self.row
 
 
-            no = (
-
-                self.statement(
-
-                    depth + 1,
-
-                    inside
-
-                )
-
-                if self.eat("else")
-
-                else None
-
-            )
-
-
-            return (
-
-                n,
-
-                label,
-
-                "if",
-
-                test,
-
-                yes,
-
-                no,
-
-                other,
-
-            )
-
-
-        # ==================================
-        # FOR LOOP PARSING
-        # ==================================
-
-        if self.eat("for"):
-
-            self.need("(")
-
-
-            init = None
-
-            update = None
-
-
-            # Initialization
-
-            if self.token != ";":
-
-                j = self.i
-
-                line = self.row
-
-                part = self.simple()
-
-
-                init = (
-
-                    line,
-
-                    self.source(j),
-
-                    *part
-
-                )
-
-
-            self.need(";")
-
-
-            # Loop condition
-
-            j = self.i
-
-            line = self.row
-
-
-            if self.token == ";":
-
-                test = ("literal", "true")
-
-                label = "true"
-
-
-            else:
-
-                test = self.expr()
-
-                label = self.source(j)
-
-
-            self.need(";")
-
-
-            # Increment or decrement
-
-            if self.token != ")":
-
-                j = self.i
-
-                u = self.row
-
-
-                part = self.simple(False)
-
-
-                update = (
-
-                    u,
-
-                    self.source(j),
-
-                    *part
-
-                )
-
-
-            self.need(")")
-
-
-            # Loop body
-
-            body = self.statement(
-
-                depth + 1,
-
-                True
-
-            )
-
-
-            return (
-
-                n,
-
-                "for",
-
-                "loop",
-
-                init,
-
-                (line, label, test),
-
-                update,
-
-                body,
-
-            )
-
-
-        # ==================================
-        # WHILE LOOP PARSING
-        # ==================================
-
-        if self.eat("while"):
-
-            test = self.condition()
-
-
-            guard = (
-
-                n,
-
-                self.source(start),
-
-                test
-
-            )
-
-
-            body = self.statement(
-
-                depth + 1,
-
-                True
-
-            )
-
-
-            return (
-
-                n,
-
-                "while",
-
-                "loop",
-
-                None,
-
-                guard,
-
-                None,
-
-                body,
-
-            )
-
-
-        # ==================================
-        # DO-WHILE LOOP PARSING
-        # ==================================
-
-        if self.eat("do"):
-
-            body = self.statement(
-
-                depth + 1,
-
-                True
-
-            )
-
-
-            j = self.i
-
-            self.line = self.row
-
-
-            self.need("while")
-
-
-            test = self.condition()
-
-
-            guard = (
-
-                self.tokens[j][1],
-
-                self.source(j),
-
-                test
-
-            )
-
-
-            self.need(";")
-
-
-            return (
-
-                n,
-
-                "do",
-
-                "loop",
-
-                None,
-
-                guard,
-
-                None,
-
-                body,
-
-            )
-
-
-        # ==================================
-        # INVALID ELSE STATEMENT
-        # ==================================
-
-        if self.token == "else":
+        if not self.in_main:
 
             raise ValueError(
-                "This else has no matching if."
+
+                "Use return inside int main()."
+
             )
 
 
-        # ==================================
-        # BREAK AND CONTINUE
-        # ==================================
+        start = self.i
 
-        if self.token in ("break", "continue"):
 
-            if not inside:
+        self.need("return")
 
-                raise ValueError(
-                    "Use break or continue inside a loop."
-                )
 
-
-            data = (self.token,)
-
-            self.i += 1
-
-
-        else:
-
-
-            # Support std::cin and std::cout
-
-            if self.eat("std"):
-
-                self.need("::")
-
-
-            # ==============================
-            # CIN INPUT
-            # ==============================
-
-            if self.eat("cin"):
-
-                self.need(">>")
-
-                names = [self.name()]
-
-
-                while self.eat(">>"):
-
-                    names.append(
-
-                        self.name()
-
-                    )
-
-
-                data = (
-
-                    "input",
-
-                    names
-
-                )
-
-
-            # ==============================
-            # COUT OUTPUT
-            # ==============================
-
-            elif self.eat("cout"):
-
-                parts = []
-
-                self.need("<<")
-
-
-                while True:
-
-
-                    if self.eat("std"):
-
-                        self.need("::")
-
-
-                    if self.eat("endl"):
-
-                        parts.append(
-
-                            ("text", "\n")
-
-                        )
-
-
-                    elif self.token.startswith('"'):
-
-                        text = json.loads(
-                            self.token
-                        )
-
-                        text.encode("utf-8")
-
-
-                        parts.append(
-
-                            ("text", text)
-
-                        )
-
-
-                        self.i += 1
-
-
-                    else:
-
-                        parts.append(
-
-                            self.expr()
-
-                        )
-
-
-                    if not self.eat("<<"):
-
-                        break
-
-
-                data = (
-
-                    "output",
-
-                    parts
-
-                )
-
-
-            # Normal arithmetic statement
-
-            else:
-
-                data = self.simple()
+        expr = self.expr()
 
 
         self.need(";")
-
-
-        if self.i - start > 128:
-
-            raise ValueError(
-                "Statement too long."
-            )
 
 
         return (
@@ -1307,228 +412,304 @@ class Runner:
 
             self.source(start),
 
-            *data
+            "return",
+
+            expr
 
         )
 
 
     # ======================================
-    # EVALUATE MATHEMATICAL EXPRESSIONS
+    # PARSE COMPLETE C++ PROGRAM
+    # ======================================
+
+    def program(self):
+
+        self.scan()
+
+        self.line = self.row
+
+
+        # Support using namespace std;
+
+        if self.eat("using"):
+
+            self.need("namespace")
+
+            self.need("std")
+
+            self.need(";")
+
+
+        self.line = self.row
+
+
+        # ==================================
+        # SUPPORT INT MAIN()
+        # ==================================
+
+        if (
+
+            self.token == "int"
+
+            and self.tokens[
+                self.i + 1
+            ][0] == "main"
+
+        ):
+
+            self.in_main = True
+
+
+            for word in (
+
+                "int",
+
+                "main",
+
+                "(",
+
+            ):
+
+                self.need(word)
+
+
+            # Also support int main(void)
+
+            self.eat("void")
+
+            self.need(")")
+
+
+            if self.token != "{":
+
+                raise ValueError(
+
+                    "Expected { after main()."
+
+                )
+
+
+            body = self.statement()[3]
+
+
+            if self.token:
+
+                self.line = self.row
+
+                raise ValueError(
+
+                    "Unexpected code after main()."
+
+                )
+
+
+            return body
+
+
+        # ==================================
+        # SUPPORT SIMPLE CODE SNIPPETS
+        # ==================================
+
+        body = []
+
+
+        while self.token:
+
+            body.append(
+
+                self.statement()
+
+            )
+
+
+        return body
+
+
+    # ======================================
+    # VALIDATE ARRAY INDEX
+    # ======================================
+
+    def locate(self, target):
+
+        name, expr = target
+
+
+        a = self.values.get(name)
+
+
+        if not isinstance(a, list):
+
+            raise ValueError(
+
+                f"Declare {name} as an array first."
+
+            )
+
+
+        i, _ = self.evaluate(expr)
+
+
+        # Array indexes must be integers
+
+        if type(i) is not int:
+
+            raise ValueError(
+
+                "An array index must be an integer."
+
+            )
+
+
+        # Prevent invalid array access
+
+        if not 0 <= i < len(a):
+
+            raise ValueError(
+
+                f"{name}[{i}] is out of bounds. "
+
+                f"Use 0 to {len(a) - 1}."
+
+            )
+
+
+        return name, i
+
+
+    # ======================================
+    # EVALUATE ARRAY EXPRESSIONS
     # ======================================
 
     def evaluate(self, node):
 
-        tag, *p = node
+
+        # Existing expression evaluator
+
+        if node[0] != "var":
+
+            return super().evaluate(node)
+
+
+        target = node[1]
 
 
         # ==================================
-        # LITERAL VALUES
+        # NORMAL VARIABLE
         # ==================================
 
-        if tag == "literal":
+        if isinstance(target, str):
 
-            s = p[0]
+            if isinstance(
 
+                self.values.get(target),
 
-            if s in ("true", "false"):
+                list
 
-                return s == "true", s
-
-
-            if s.startswith("'"):
-
-                c = s[1:-1]
-
-
-                if c.startswith("\\"):
-
-                    c = (
-
-                        "'"
-
-                        if c == "\\'"
-
-                        else json.loads(
-
-                            '"' + c + '"'
-
-                        )
-
-                    )
-
-
-                return cast("char", c), s
-
-
-            return (
-
-                check(
-
-                    int(s)
-
-                    if s.isdigit()
-
-                    else float(s.rstrip("fF"))
-
-                ),
-
-                s
-
-            )
-
-
-        # ==================================
-        # VARIABLE SUBSTITUTION
-        # ==================================
-
-        if tag == "var":
-
-            name = p[0]
-
-
-            if name not in self.values:
+            ):
 
                 raise ValueError(
-                    f"Declare {name} first."
+
+                    f"Specify an index, "
+
+                    f"for example {target}[0]."
+
                 )
 
 
-            v = self.values[name]
-
-
-            if v is None:
-
-                raise ValueError(
-                    f"Give {name} a value first."
-                )
-
-
-            return (
-
-                v,
-
-                str(v).lower()
-
-                if type(v) is bool
-
-                else repr(v)
-
-            )
+            return super().evaluate(node)
 
 
         # ==================================
-        # UNARY EXPRESSIONS
+        # ARRAY ELEMENT
         # ==================================
 
-        if tag == "unary":
-
-            v, text = self.evaluate(p[1])
-
-            op = p[0]
+        name, i = self.locate(target)
 
 
-            result = (
+        # Record accessed element
 
-                not number(v)
-
-                if op == "!"
-
-                else calc(0, op, v)
-
-            )
+        self.reads.append([name, i])
 
 
-            return (
+        value = self.values[name][i]
 
-                result,
 
-                f"{op}({text})"
+        if value is None:
+
+            raise ValueError(
+
+                f"Give {name}[{i}] a value "
+
+                "before reading it."
 
             )
-
-
-        # ==================================
-        # BINARY EXPRESSIONS
-        # ==================================
-
-        op, left, right = p
-
-        a, x = self.evaluate(left)
-
-
-        # Short-circuit AND
-
-        if op == "&&" and not number(a):
-
-            return (
-
-                False,
-
-                f"({x} && [skipped])"
-
-            )
-
-
-        # Short-circuit OR
-
-        if op == "||" and number(a):
-
-            return (
-
-                True,
-
-                f"({x} || [skipped])"
-
-            )
-
-
-        b, y = self.evaluate(right)
-
-
-        v = (
-
-            bool(number(b))
-
-            if op in ("&&", "||")
-
-            else calc(a, op, b)
-
-        )
 
 
         return (
 
-            v,
+            value,
 
-            f"({x} {op} {y})"
+            f"{name}[{i}] ({value})"
 
         )
 
 
     # ======================================
-    # INFINITE LOOP PROTECTION
+    # SAVE ARRAY EXECUTION SNAPSHOTS
     # ======================================
 
-    def limit(self):
+    def emit(self, *args, **kwargs):
 
-        if len(self.trace) >= MAX_STEPS:
 
-            raise ValueError(
+        # Save existing execution information
 
-                "200 steps reached. "
+        super().emit(*args, **kwargs)
 
-                "Check the loop condition and counter, "
 
-                "or use smaller input."
+        step = self.trace[-1]
 
-            )
+
+        step["arrays"] = {}
+
+
+        # Separate arrays from scalar variables
+
+        for key, value in list(
+
+            step["all_variables"].items()
+
+        ):
+
+            if isinstance(value, list):
+
+                # Copy array to preserve history
+
+                step["arrays"][key] = value.copy()
+
+
+                del step["all_variables"][key]
+
+
+        # Save read and write information
+
+        step["reads"] = self.reads
+
+        step["writes"] = self.writes
+
+
+        # Prepare for next execution step
+
+        self.reads = []
+
+        self.writes = []
 
 
     # ======================================
-    # RECORD EXECUTION SNAPSHOT
+    # HANDLE CIN FOR ARRAYS AND VARIABLES
     # ======================================
 
-    def emit(
+    def input_step(
 
         self,
 
@@ -1536,508 +717,115 @@ class Runner:
 
         line,
 
-        action,
-
-        note,
-
-        calculation="",
-
-        output="",
-
-        condition=None,
-
-        error=None,
+        targets
 
     ):
 
 
-        if not error:
-
-            self.limit()
+        before = self.values
 
 
-        self.trace.append({
+        # Preserve previous variable state
 
-            "step": len(self.trace) + 1,
+        self.values = {
 
-            "sourceLine": n,
+            k: v.copy()
 
-            "line": line,
+            if isinstance(v, list)
 
-            "action": action,
+            else v
 
-            "explanation": note,
+            for k, v in before.items()
 
-            "calculation": calculation,
-
-            "output": output,
-
-            "condition": condition,
-
-            "error": error,
-
-            "all_variables": self.values.copy(),
-
-            "types": self.types.copy(),
-
-            "iterations": self.path.copy(),
-
-        })
+        }
 
 
-    # ======================================
-    # VARIABLE SCOPE MANAGEMENT
-    # ======================================
-
-    @contextmanager
-    def scope(self):
-
-        self.locals.append(set())
+        notes = []
 
 
-        # Preserve current scope if execution
-        # fails so the error snapshot can
-        # display the variable values.
-
-        yield
+        try:
 
 
-        for name in self.locals.pop():
-
-            del self.types[name]
-
-            del self.values[name]
+            for target in targets:
 
 
-    # ======================================
-    # EXECUTE FOR, WHILE AND DO-WHILE
-    # ======================================
+                # Array element input
 
-    def loop(
+                if isinstance(target, tuple):
 
-        self,
+                    name, i = self.locate(
 
-        n,
+                        target
 
-        kind,
-
-        init,
-
-        guard,
-
-        update,
-
-        body,
-
-    ):
+                    )
 
 
-        with self.scope():
+                    label = f"{name}[{i}]"
 
 
-            # Execute initialization once
+                # Normal variable input
 
-            if init:
+                else:
 
-                self.run(init)
+                    name = label = target
 
-
-            count = 0
-
-
-            while True:
+                    i = None
 
 
-                # For and while loops check
-                # their conditions first
+                    if name not in self.types:
 
-                if kind != "do":
+                        raise ValueError(
 
-                    if not self.test(
+                            f"Declare {name} before cin."
 
-                        guard,
+                        )
 
-                        count,
 
-                        False
+                    if isinstance(
+
+                        self.values[name],
+
+                        list
 
                     ):
 
-                        break
+                        raise ValueError(
 
+                            f"Use an index with {name}."
 
-                # Start a new iteration
+                        )
 
-                count += 1
 
-                self.path.append(count)
+                kind = self.types[name].removesuffix(
 
-
-                # Do-while executes its body first
-
-                if kind == "do":
-
-                    self.line = n
-
-
-                    self.emit(
-
-                        n,
-
-                        "do",
-
-                        "Do",
-
-                        f"Run iteration {count} "
-
-                        "before checking the condition."
-
-                    )
-
-
-                # Execute the loop body
-
-                with self.scope():
-
-                    signal = self.run(body)
-
-
-                # Handle break
-
-                if signal == "break":
-
-                    self.path.pop()
-
-                    break
-
-
-                # For loop update
-
-                if update:
-
-                    self.run(update)
-
-
-                # Do-while condition
-
-                if kind == "do":
-
-                    again = self.test(
-
-                        guard,
-
-                        count,
-
-                        True
-
-                    )
-
-
-                # Finish current iteration
-
-                self.path.pop()
-
-
-                if kind == "do" and not again:
-
-                    break
-
-
-    # ======================================
-    # EVALUATE LOOP CONDITION
-    # ======================================
-
-    def test(self, guard, count, post):
-
-        n, label, expr = guard
-
-        self.line = n
-
-        self.limit()
-
-
-        v, text = self.evaluate(expr)
-
-        ok = bool(number(v))
-
-
-        # Show the upcoming iteration number
-        # for successful pre-test conditions
-
-        if ok and not post:
-
-            self.path.append(count + 1)
-
-
-        note = (
-
-            f"True. Start iteration {count + 1}."
-
-            if ok
-
-            else f"False. Exit after {count} iteration(s)."
-
-        )
-
-
-        self.emit(
-
-            n,
-
-            label,
-
-            "Loop test",
-
-            note,
-
-            f"{text} → {str(ok).lower()}",
-
-            condition=ok,
-
-        )
-
-
-        if ok and not post:
-
-            self.path.pop()
-
-
-        return ok
-
-
-    # ======================================
-    # EXECUTE INDIVIDUAL STATEMENT
-    # ======================================
-
-    def run(self, node, chained=False):
-
-        n, line, tag, *p = node
-
-        self.line = n
-
-
-        # Empty statement
-
-        if tag == "empty":
-
-            return
-
-
-        # ==================================
-        # EXECUTE CODE BLOCK
-        # ==================================
-
-        if tag == "block":
-
-            with self.scope():
-
-                for child in p[0]:
-
-                    signal = self.run(child)
-
-                    if signal:
-
-                        return signal
-
-
-            return
-
-
-        self.limit()
-
-
-        # ==================================
-        # EXECUTE LOOP
-        # ==================================
-
-        if tag == "loop":
-
-            self.loop(
-
-                n,
-
-                line,
-
-                *p
-
-            )
-
-            return
-
-
-        # ==================================
-        # EXECUTE BREAK AND CONTINUE
-        # ==================================
-
-        if tag in ("break", "continue"):
-
-            note = (
-
-                "Exit the innermost loop."
-
-                if tag == "break"
-
-                else "Skip the rest of this iteration."
-
-            )
-
-
-            self.emit(
-
-                n,
-
-                line,
-
-                tag.title(),
-
-                note
-
-            )
-
-
-            return tag
-
-
-        # ==================================
-        # EXECUTE IF / ELSE IF / ELSE
-        # ==================================
-
-        if tag == "if":
-
-            test, yes, no, other = p
-
-
-            v, text = self.evaluate(test)
-
-            ok = bool(number(v))
-
-
-            note = (
-
-                "True. Run this branch."
-
-                if ok
-
-                else "False. Skip this branch."
-
-            )
-
-
-            if "[skipped]" in text:
-
-                note += (
-
-                    " The left side already "
-
-                    "determines the result."
+                    "[]"
 
                 )
 
 
-            self.emit(
+                raw = next(
 
-                n,
+                    self.inputs,
 
-                "else " + line
+                    None
 
-                if chained
-
-                else line,
-
-                "Else if"
-
-                if chained
-
-                else "If",
-
-                note,
-
-                f"{text} → {str(ok).lower()}",
-
-                condition=ok,
-
-            )
-
-
-            with self.scope():
-
-
-                if ok:
-
-                    return self.run(yes)
-
-
-                if no:
-
-
-                    # Else-if statement
-
-                    if no[2] == "if":
-
-                        return self.run(no, True)
-
-
-                    # Else statement
-
-                    self.line = other
-
-
-                    self.emit(
-
-                        other,
-
-                        "else",
-
-                        "Else",
-
-                        "No earlier condition matched."
-
-                    )
-
-
-                    return self.run(no)
-
-
-            return
-
-
-        # ==================================
-        # EXECUTE CIN INPUT
-        # ==================================
-
-        if tag == "input":
-
-            updated = self.values.copy()
-
-            notes = []
-
-
-            for name in p[0]:
-
-
-                if name not in self.types:
-
-                    raise ValueError(
-                        f"Declare {name} before cin."
-                    )
-
-
-                raw = next(self.inputs, None)
+                )
 
 
                 if raw is None:
 
                     raise ValueError(
 
-                        f"Enter a value for {name} "
+                        f"Enter a value for {label} "
 
                         "in Program Input."
 
                     )
 
 
-                kind = self.types[name]
-
+                # ==============================
+                # INPUT TYPE CONVERSION
+                # ==============================
 
                 try:
 
@@ -2072,190 +860,67 @@ class Runner:
                         v = float(raw)
 
 
-                    updated[name] = cast(kind, v)
+                    value = cast(kind, v)
 
 
-                except (ValueError, OverflowError):
+                except (
+
+                    ValueError,
+
+                    OverflowError
+
+                ):
 
                     raise ValueError(
 
-                        f"Invalid {kind} input for {name}."
+                        f"Invalid {kind} input "
+
+                        f"for {label}."
 
                     ) from None
 
 
+                # Store input value
+
+                if i is None:
+
+                    self.values[name] = value
+
+
+                else:
+
+                    self.values[name][i] = value
+
+
+                    self.writes.append([name, i])
+
+
                 notes.append(
 
-                    f"{name} = {raw}"
+                    f"{label} = {raw}"
 
                 )
 
 
-            self.values = updated
+        except (
 
+            ValueError,
 
-            self.emit(
+            ArithmeticError,
 
-                n,
+            RecursionError
 
-                line,
+        ):
 
-                "Input",
 
-                "Read " + ", ".join(notes) + "."
+            # Restore previous state on error
 
-            )
+            self.values = before
 
+            self.writes = []
 
-            return
+            raise
 
-
-        # ==================================
-        # EXECUTE COUT OUTPUT
-        # ==================================
-
-        if tag == "output":
-
-            out = "".join(
-
-                e[1]
-
-                if e[0] == "text"
-
-                else show(self.evaluate(e)[0])
-
-                for e in p[0]
-
-            )
-
-
-            self.output_size += len(out)
-
-
-            if self.output_size > 4096:
-
-                raise ValueError(
-
-                    "Console output reached the "
-
-                    "4096-character limit."
-
-                )
-
-
-            self.emit(
-
-                n,
-
-                line,
-
-                "Print Output",
-
-                "Write to the console.",
-
-                output=out,
-
-            )
-
-
-            return
-
-
-        # ==================================
-        # VARIABLE DECLARATIONS
-        # ==================================
-
-        if tag == "declare":
-
-            kind, name, rhs = p
-
-
-            if name in self.types:
-
-                raise ValueError(
-
-                    f"{name} is already declared. "
-
-                    "Use another name."
-
-                )
-
-
-            if len(self.types) >= 32:
-
-                raise ValueError(
-                    "Use at most 32 variables."
-                )
-
-
-        # ==================================
-        # VARIABLE UPDATES
-        # ==================================
-
-        else:
-
-            name, rhs = p
-
-
-            if name not in self.types:
-
-                raise ValueError(
-                    f"Declare {name} first."
-                )
-
-
-            kind = self.types[name]
-
-
-        # ==================================
-        # CALCULATE VARIABLE VALUE
-        # ==================================
-
-        value = None
-
-        calculation = ""
-
-        note = f"{name} is waiting for a value."
-
-
-        if rhs:
-
-            raw, text = self.evaluate(rhs)
-
-
-            value = cast(kind, raw)
-
-
-            calculation = f"{text} → {value}"
-
-
-            note = f"Store {value} in {name}."
-
-
-            if raw != value:
-
-                note = (
-
-                    f"Convert {raw} to {kind} "
-
-                    f"and store {value} in {name}."
-
-                )
-
-
-        # Register newly declared variables
-
-        if tag == "declare":
-
-            self.locals[-1].add(name)
-
-            self.types[name] = kind
-
-
-        self.values[name] = value
-
-
-        # Save execution snapshot
 
         self.emit(
 
@@ -2263,15 +928,352 @@ class Runner:
 
             line,
 
-            "Declaration"
+            "Input",
 
-            if tag == "declare"
+            "Read " + ", ".join(notes) + "."
 
-            else "Update",
+        )
 
-            note,
 
-            calculation,
+    # ======================================
+    # EXECUTE C++ STATEMENTS
+    # ======================================
+
+    def run(self, node, chained=False):
+
+
+        n, line, tag, *p = node
+
+        self.line = n
+
+
+        # Existing conditions, loops,
+        # output and arithmetic
+
+        if tag not in (
+
+            "array",
+
+            "update",
+
+            "input",
+
+            "return",
+
+        ):
+
+            return super().run(
+
+                node,
+
+                chained
+
+            )
+
+
+        self.limit()
+
+
+        # ==================================
+        # EXECUTE INPUT
+        # ==================================
+
+        if tag == "input":
+
+            return self.input_step(
+
+                n,
+
+                line,
+
+                p[0]
+
+            )
+
+
+        # ==================================
+        # EXECUTE RETURN
+        # ==================================
+
+        if tag == "return":
+
+            v, text = self.evaluate(p[0])
+
+
+            status = cast("int", v)
+
+
+            self.emit(
+
+                n,
+
+                line,
+
+                "Return",
+
+                f"End main with status {status}.",
+
+                text
+
+            )
+
+
+            raise EndMain()
+
+
+        # ==================================
+        # EXECUTE ARRAY DECLARATION
+        # ==================================
+
+        if tag == "array":
+
+
+            kind, name, size, initial = p
+
+
+            if name in self.types:
+
+                raise ValueError(
+
+                    f"{name} is already declared."
+
+                )
+
+
+            if len(self.types) >= 32:
+
+                raise ValueError(
+
+                    "Use at most 32 variables."
+
+                )
+
+
+            # Determine array size
+
+            count = (
+
+                self.evaluate(size)[0]
+
+                if size
+
+                else len(initial)
+
+            )
+
+
+            # Validate array size
+
+            if (
+
+                type(count) is not int
+
+                or not 1 <= count <= MAX_ARRAY
+
+            ):
+
+                raise ValueError(
+
+                    f"Array size must be 1 to {MAX_ARRAY}."
+
+                )
+
+
+            # Calculate currently used array cells
+
+            used = sum(
+
+                len(a)
+
+                for a in self.values.values()
+
+                if isinstance(a, list)
+
+            )
+
+
+            if used + count > MAX_CELLS:
+
+                raise ValueError(
+
+                    f"Use at most {MAX_CELLS} array cells."
+
+                )
+
+
+            # Too many initial values
+
+            if len(initial or []) > count:
+
+                raise ValueError(
+
+                    f"Too many initial values for {name}."
+
+                )
+
+
+            # ==============================
+            # UNINITIALIZED ARRAY
+            # ==============================
+
+            if initial is None:
+
+                cells = [None] * count
+
+
+            # ==============================
+            # INITIALIZED ARRAY
+            # ==============================
+
+            else:
+
+                cells = [
+
+                    cast(
+
+                        kind,
+
+                        self.evaluate(e)[0]
+
+                    )
+
+                    for e in initial
+
+                ]
+
+
+                # Fill remaining cells with zero
+
+                cells.extend(
+
+                    [cast(kind, 0)] *
+
+                    (count - len(cells))
+
+                )
+
+
+            # Save array information
+
+            self.values[name] = cells
+
+            self.types[name] = kind + "[]"
+
+            self.locals[-1].add(name)
+
+
+            # Record execution snapshot
+
+            self.emit(
+
+                n,
+
+                line,
+
+                "Array declaration",
+
+                f"Created {name} with indexes "
+
+                f"0 to {count - 1}."
+
+            )
+
+
+            return
+
+
+        # ==================================
+        # VARIABLE OR ARRAY UPDATE
+        # ==================================
+
+        target, rhs = p
+
+
+        # Normal variable update
+
+        if isinstance(target, str):
+
+
+            if isinstance(
+
+                self.values.get(target),
+
+                list
+
+            ):
+
+                raise ValueError(
+
+                    "Assign to one cell, "
+
+                    f"for example {target}[0]."
+
+                )
+
+
+            return super().run(
+
+                node,
+
+                chained
+
+            )
+
+
+        # ==================================
+        # UPDATE ARRAY ELEMENT
+        # ==================================
+
+        name, i = self.locate(target)
+
+
+        raw, text = self.evaluate(rhs)
+
+
+        value = cast(
+
+            self.types[name][:-2],
+
+            raw
+
+        )
+
+
+        old = self.values[name][i]
+
+
+        self.values[name][i] = value
+
+
+        # Record modified element
+
+        self.writes.append([name, i])
+
+
+        previous = (
+
+            "Unset"
+
+            if old is None
+
+            else old
+
+        )
+
+
+        self.emit(
+
+            n,
+
+            line,
+
+            "Array update",
+
+            f"{name}[{i}] changed from "
+
+            f"{previous} to {value}.",
+
+            f"{text} → {value}"
 
         )
 
@@ -2289,10 +1291,6 @@ def parse_and_trace(
 ) -> list[dict]:
 
 
-    # ======================================
-    # REQUEST SIZE VALIDATION
-    # ======================================
-
     if (
 
         len(code) > 12000
@@ -2302,70 +1300,38 @@ def parse_and_trace(
     ):
 
         raise ValueError(
+
             "Code or input is too long."
+
         )
 
 
-    r = Runner(code, stdin)
+    r = ArrayRunner(
+
+        code,
+
+        stdin
+
+    )
 
 
     try:
 
 
-        # ==================================
-        # TOKENIZE PROGRAM
-        # ==================================
+        # Parse and execute complete program
 
-        r.scan()
-
-        r.line = r.row
-
-
-        # Support using namespace std;
-
-        if r.eat("using"):
-
-            for s in (
-
-                "namespace",
-
-                "std",
-
-                ";",
-
-            ):
-
-                r.need(s)
-
-
-        # ==================================
-        # PARSE COMPLETE PROGRAM
-        # ==================================
-
-        body = []
-
-
-        while r.token:
-
-            body.append(
-
-                r.statement()
-
-            )
-
-
-        # ==================================
-        # EXECUTE PROGRAM
-        # ==================================
-
-        for node in body:
+        for node in r.program():
 
             r.run(node)
 
 
-    # ======================================
-    # ERROR HANDLING
-    # ======================================
+    except EndMain:
+
+
+        # Program completed using return
+
+        pass
+
 
     except (
 
@@ -2406,7 +1372,7 @@ def parse_and_trace(
 
             msg,
 
-            error=msg,
+            error=msg
 
         )
 
